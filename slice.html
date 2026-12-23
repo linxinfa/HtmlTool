@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>图片四角拼接 · 九宫格裁角合并</title>
+<style>
+  :root {
+    --bg: #f4f6f8;
+    --panel: #ffffff;
+    --line: #e2e7ec;
+    --text: #1f2933;
+    --muted: #6b7683;
+    --accent: #2563eb;
+    --accent-soft: #dbeafe;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header {
+    padding: 20px 28px 12px;
+  }
+  header h1 { font-size: 20px; font-weight: 700; }
+  header p { margin-top: 6px; font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .wrap {
+    display: flex;
+    gap: 20px;
+    padding: 12px 28px 28px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: 0 1px 3px rgba(16, 24, 40, .06);
+  }
+  .panel h2 {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+  .editor-panel { flex: 1 1 520px; min-width: 320px; }
+  .result-panel { flex: 0 1 420px; min-width: 300px; }
+
+  /* 拖放区 */
+  .dropzone {
+    border: 2px dashed #b9c4cf;
+    border-radius: 12px;
+    min-height: 320px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    color: var(--muted);
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    padding: 16px;
+    text-align: center;
+  }
+  .dropzone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .dropzone .big { font-size: 15px; font-weight: 600; }
+  .dropzone .small { font-size: 12px; }
+  .editor-canvas-wrap {
+    display: none;
+    position: relative;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #0f172a;
+  }
+  .editor-canvas-wrap.active { display: block; }
+  canvas#editor { display: block; width: 100%; height: auto; touch-action: none; cursor: default; }
+
+  .toolbar {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+  button {
+    font: inherit;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--text);
+    border-radius: 9px;
+    padding: 8px 14px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { background: #f1f5f9; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: #1d4ed8; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+
+  .result-canvas-wrap {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background:
+      linear-gradient(45deg, #e9edf1 25%, transparent 25%),
+      linear-gradient(-45deg, #e9edf1 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #e9edf1 75%),
+      linear-gradient(-45deg, transparent 75%, #e9edf1 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 220px;
+    padding: 10px;
+  }
+  canvas#result { display: none; max-width: 100%; height: auto; border-radius: 6px; }
+  .result-empty { color: var(--muted); font-size: 13px; }
+  .meta { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+  .legend { display: flex; gap: 16px; margin-top: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .swatch.keep { background: var(--accent); }
+  .swatch.drop { background: #9aa5b1; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>图片四角拼接</h1>
+  <p>拖入一张图片，拖动图上的两条竖线和两条横线把图片切成 3×3 九宫格；仅保留四个角的块，去掉中间十字部分后自动靠拢，拼成一张新图。</p>
+</header>
+
+<div class="wrap">
+  <!-- 左侧：编辑区 -->
+  <section class="panel editor-panel">
+    <h2>原图与切割线</h2>
+    <div id="dropzone" class="dropzone">
+      <div class="big">点击选择 或 直接把图片拖到这里</div>
+      <div class="small">支持 PNG / JPG / WebP，切割线可按住拖动调整位置</div>
+    </div>
+    <div id="editorWrap" class="editor-canvas-wrap">
+      <canvas id="editor"></canvas>
+    </div>
+    <div class="toolbar">
+      <button id="resetBtn" disabled>重置切割线</button>
+      <button id="reloadBtn" disabled>更换图片</button>
+    </div>
+    <div class="legend">
+      <span><i class="swatch keep"></i>保留的四个角块</span>
+      <span><i class="swatch drop"></i>将被去掉的中间行 / 中间列</span>
+    </div>
+  </section>
+
+  <!-- 右侧：结果区 -->
+  <section class="panel result-panel">
+    <h2>拼接结果（四角靠拢合并）</h2>
+    <div class="result-canvas-wrap">
+      <span id="resultEmpty" class="result-empty">等待加载图片…</span>
+      <canvas id="result"></canvas>
+    </div>
+    <div class="meta" id="meta"></div>
+    <div class="toolbar">
+      <button id="downloadBtn" class="primary" disabled>下载合并后的 PNG</button>
+    </div>
+  </section>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" hidden>
+
+<script>
+(function () {
+  'use strict';
+
+  var MAX_EDIT_W = 620, MAX_EDIT_H = 520;
+  var MIN_FRAC = 0.06;
+
+  var state = {
+    img: null,
+    // 四条切割线位置（占原图宽/高的比例）：v1 左竖线, v2 右竖线, h1 上横线, h2 下横线
+    cut: { v1: 1 / 3, v2: 2 / 3, h1: 1 / 3, h2: 2 / 3 },
+    drag: null
+  };
+
+  var dropzone   = document.getElementById('dropzone');
+  var editorWrap = document.getElementById('editorWrap');
+  var editor     = document.getElementById('editor');
+  var eCtx       = editor.getContext('2d');
+  var result     = document.getElementById('result');
+  var rCtx       = result.getContext('2d');
+  var resultEmpty= document.getElementById('resultEmpty');
+  var fileInput  = document.getElementById('fileInput');
+  var resetBtn   = document.getElementById('resetBtn');
+  var reloadBtn  = document.getElementById('reloadBtn');
+  var downloadBtn= document.getElementById('downloadBtn');
+  var meta       = document.getElementById('meta');
+
+  /* ---------- 图片加载 ---------- */
+
+  function loadImageFile(file) {
+    if (!file || !file.type || !file.type.startsWith('image/')) return;
+    var reader = new FileReader();
+    reader.onload = function (e) {
+      var img = new Image();
+      img.onload = function () {
+        state.img = img;
+        resetCut();
+        dropzone.style.display = 'none';
+        editorWrap.classList.add('active');
+        resetBtn.disabled = false;
+        reloadBtn.disabled = false;
+        downloadBtn.disabled = false;
+        render();
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function resetCut() {
+    state.cut = { v1: 1 / 3, v2: 2 / 3, h1: 1 / 3, h2: 2 / 3 };
+  }
+
+  dropzone.addEventListener('click', function () { fileInput.click(); });
+  fileInput.addEventListener('change', function () {
+    loadImageFile(fileInput.files[0]);
+    fileInput.value = '';
+  });
+
+  ['dragover', 'dragenter'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.remove('dragover');
+    });
+  });
+  dropzone.addEventListener('drop', function (e) {
+    var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    loadImageFile(file);
+  });
+  // 整个页面拖入也阻止浏览器默认打开
+  ['dragover', 'drop'].forEach(function (ev) {
+    window.addEventListener(ev, function (e) { e.preventDefault(); });
+  });
+
+  /* ---------- 编辑器绘制 ---------- */
+
+  function fitSize() {
+    var nw = state.img.naturalWidth, nh = state.img.naturalHeight;
+    var s = Math.min(MAX_EDIT_W / nw, MAX_EDIT_H / nh, 1);
+    return { w: Math.round(nw * s), h: Math.round(nh * s), scale: s };
+  }
+
+  function render() {
+    if (!state.img) return;
+    var f = fitSize();
+    editor.width = f.w;
+    editor.height = f.h;
+
+    var c = state.cut;
+    eCtx.drawImage(state.img, 0, 0, f.w, f.h);
+
+    // 中间列 / 中间行（要去掉的部分）压暗
+    eCtx.fillStyle = 'rgba(15, 23, 42, 0.5)';
+    var mx1 = c.v1 * f.w, mx2 = c.v2 * f.w;
+    var my1 = c.h1 * f.h, my2 = c.h2 * f.h;
+    eCtx.fillRect(mx1, 0, mx2 - mx1, f.h);          // 中间列
+    eCtx.fillRect(0, my1, f.w, my2 - my1);          // 中间行
+
+    // 切割线
+    eCtx.strokeStyle = '#2563eb';
+    eCtx.lineWidth = 2;
+    eCtx.setLineDash([]);
+    [mx1, mx2].forEach(function (x) {
+      eCtx.beginPath(); eCtx.moveTo(x, 0); eCtx.lineTo(x, f.h); eCtx.stroke();
+    });
+    [my1, my2].forEach(function (y) {
+      eCtx.beginPath(); eCtx.moveTo(0, y); eCtx.lineTo(f.w, y); eCtx.stroke();
+    });
+
+    // 把手圆点
+    eCtx.fillStyle = '#fff';
+    eCtx.strokeStyle = '#2563eb';
+    eCtx.lineWidth = 2;
+    var handles = [
+      [mx1, f.h / 2], [mx2, f.h / 2],
+      [f.w / 2, my1], [f.w / 2, my2]
+    ];
+    handles.forEach(function (p) {
+      eCtx.beginPath();
+      eCtx.arc(p[0], p[1], 7, 0, Math.PI * 2);
+      eCtx.fill(); eCtx.stroke();
+    });
+
+    renderResult();
+  }
+
+  /* ---------- 结果拼接 ---------- */
+
+  function buildComposite() {
+    var img = state.img;
+    var nw = img.naturalWidth, nh = img.naturalHeight;
+    var c = state.cut;
+    var leftW   = c.v1 * nw;
+    var rightW  = (1 - c.v2) * nw;
+    var topH    = c.h1 * nh;
+    var bottomH = (1 - c.h2) * nh;
+
+    var out = document.createElement('canvas');
+    out.width  = Math.round(leftW + rightW);
+    out.height = Math.round(topH + bottomH);
+    var o = out.getContext('2d');
+
+    // 左上
+    o.drawImage(img, 0, 0, leftW, topH, 0, 0, leftW, topH);
+    // 右上
+    o.drawImage(img, c.v2 * nw, 0, rightW, topH, leftW, 0, rightW, topH);
+    // 左下
+    o.drawImage(img, 0, c.h2 * nh, leftW, bottomH, 0, topH, leftW, bottomH);
+    // 右下
+    o.drawImage(img, c.v2 * nw, c.h2 * nh, rightW, bottomH, leftW, topH, rightW, bottomH);
+
+    return out;
+  }
+
+  function renderResult() {
+    if (!state.img) return;
+    var out = buildComposite();
+    result.width = out.width;
+    result.height = out.height;
+    rCtx.clearRect(0, 0, result.width, result.height);
+    rCtx.drawImage(out, 0, 0);
+
+    result.style.display = 'block';
+    resultEmpty.style.display = 'none';
+
+    // 预览缩小显示（结果 canvas 仍保持原始分辨率用于导出）
+    var maxW = 380;
+    if (out.width > maxW) {
+      var k = maxW / out.width;
+      result.style.width = maxW + 'px';
+      result.style.height = Math.round(out.height * k) + 'px';
+    } else {
+      result.style.width = 'auto';
+      result.style.height = 'auto';
+    }
+
+    meta.innerHTML =
+      '原始尺寸：' + state.img.naturalWidth + ' × ' + state.img.naturalHeight + '<br>' +
+      '拼接后尺寸：' + out.width + ' × ' + out.height + '<br>' +
+      '角块来源：左上 / 右上 / 左下 / 右下，中间十字已去除并靠拢合并';
+
+    lastOut = out;
+  }
+
+  var lastOut = null;
+
+  /* ---------- 拖拽交互 ---------- */
+
+  function pointerPos(e) {
+    var rect = editor.getBoundingClientRect();
+    var f = fitSize();
+    return {
+      x: (e.clientX - rect.left) * (f.w / rect.width),
+      y: (e.clientY - rect.top) * (f.h / rect.height)
+    };
+  }
+
+  function hitLine(pos) {
+    var f = fitSize();
+    var c = state.cut;
+    var tol = 10;
+    var lines = [
+      { key: 'v1', type: 'v', pos: c.v1 * f.w },
+      { key: 'v2', type: 'v', pos: c.v2 * f.w },
+      { key: 'h1', type: 'h', pos: c.h1 * f.h },
+      { key: 'h2', type: 'h', pos: c.h2 * f.h }
+    ];
+    var best = null, bestDist = tol;
+    lines.forEach(function (ln) {
+      var d = ln.type === 'v' ? Math.abs(pos.x - ln.pos) : Math.abs(pos.y - ln.pos);
+      if (d < bestDist) { bestDist = d; best = ln; }
+    });
+    return best;
+  }
+
+  editor.addEventListener('pointerdown', function (e) {
+    if (!state.img) return;
+    var pos = pointerPos(e);
+    var hit = hitLine(pos);
+    if (hit) {
+      state.drag = hit.key;
+      editor.setPointerCapture(e.pointerId);
+      editor.style.cursor = hit.type === 'v' ? 'ew-resize' : 'ns-resize';
+    }
+  });
+
+  editor.addEventListener('pointermove', function (e) {
+    if (!state.img) return;
+    var pos = pointerPos(e);
+    var f = fitSize();
+    var c = state.cut;
+
+    if (state.drag) {
+      var k = state.drag.charAt(0); // v / h
+      var frac = k === 'v' ? pos.x / f.w : pos.y / f.h;
+      frac = Math.max(MIN_FRAC, Math.min(1 - MIN_FRAC, frac));
+
+      if (state.drag === 'v1') c.v1 = Math.min(frac, c.v2 - MIN_FRAC);
+      else if (state.drag === 'v2') c.v2 = Math.max(frac, c.v1 + MIN_FRAC);
+      else if (state.drag === 'h1') c.h1 = Math.min(frac, c.h2 - MIN_FRAC);
+      else if (state.drag === 'h2') c.h2 = Math.max(frac, c.h1 + MIN_FRAC);
+
+      render();
+    } else {
+      var hit = hitLine(pos);
+      editor.style.cursor = hit ? (hit.type === 'v' ? 'ew-resize' : 'ns-resize') : 'default';
+    }
+  });
+
+  function endDrag(e) {
+    state.drag = null;
+    editor.style.cursor = 'default';
+  }
+  editor.addEventListener('pointerup', endDrag);
+  editor.addEventListener('pointercancel', endDrag);
+
+  /* ---------- 按钮 ---------- */
+
+  resetBtn.addEventListener('click', function () { resetCut(); render(); });
+  reloadBtn.addEventListener('click', function () { fileInput.click(); });
+
+  downloadBtn.addEventListener('click', function () {
+    if (!lastOut) return;
+    lastOut.toBlob(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'corners-merged.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }, 'image/png');
+  });
+
+  window.addEventListener('resize', function () { if (state.img) render(); });
+})();
+</script>
+</body>
+</html>

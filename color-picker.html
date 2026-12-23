@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>在线拾色器</title>
+<style>
+  :root{
+    --primary:#16a085;
+    --primary-dark:#0f7b63;
+    --bg:#f4f6f8;
+    --panel:#ffffff;
+    --border:#d9dee5;
+    --text:#2c3e50;
+    --muted:#8a97a5;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background:var(--bg);color:var(--text);min-height:100vh;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:16px}
+  header h1{font-size:20px;margin-bottom:4px}
+  header p{color:var(--muted);font-size:13px;margin-bottom:14px}
+
+  .main{display:flex;gap:16px;flex-wrap:wrap}
+  .col{flex:1 1 380px;min-width:320px;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px}
+
+  /* ===== 左侧：选色面板 ===== */
+  .sv-panel{
+    position:relative;width:100%;height:280px;border-radius:10px;overflow:hidden;cursor:crosshair;
+    border:1px solid var(--border);touch-action:none;
+  }
+  .sv-panel::before{
+    content:"";position:absolute;inset:0;
+    background:linear-gradient(to right,#fff,transparent);
+  }
+  .sv-panel::after{
+    content:"";position:absolute;inset:0;
+    background:linear-gradient(to top,#000,transparent);
+  }
+  .sv-handle{
+    position:absolute;width:18px;height:18px;border-radius:50%;
+    border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.45),0 1px 4px rgba(0,0,0,.35);
+    transform:translate(-50%,-50%);pointer-events:none;
+  }
+
+  .bar{margin-top:16px}
+  .bar-label{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:6px}
+  .hue-bar,.alpha-bar{
+    position:relative;width:100%;height:22px;border-radius:11px;cursor:pointer;border:1px solid var(--border);touch-action:none;
+  }
+  .hue-bar{
+    background:linear-gradient(to right,
+      #f00 0%,#ff0 17%,#0f0 33%,#0ff 50%,#00f 67%,#f0f 83%,#f00 100%);
+  }
+  .alpha-bar{
+    background:
+      linear-gradient(to right,transparent,var(--cur,#16a085)),
+      repeating-conic-gradient(#ccc 0 25%,#fff 0 50%) 0 0/12px 12px;
+  }
+  .bar-handle{
+    position:absolute;top:50%;width:18px;height:18px;border-radius:50%;
+    background:#fff;border:2px solid #333;transform:translate(-50%,-50%);pointer-events:none;
+    box-shadow:0 1px 3px rgba(0,0,0,.35);
+  }
+
+  /* ===== 右侧：颜色信息 ===== */
+  .preview{
+    position:relative;height:110px;border-radius:10px;border:1px solid var(--border);overflow:hidden;
+    background:repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/16px 16px;
+  }
+  .preview .fill{position:absolute;inset:0}
+  .preview .hex{
+    position:absolute;left:12px;bottom:10px;font-size:18px;font-weight:600;letter-spacing:.5px;
+    text-shadow:0 1px 3px rgba(0,0,0,.35);color:#fff;
+  }
+
+  .value-list{margin-top:16px;display:flex;flex-direction:column;gap:10px}
+  .value-row{display:flex;align-items:center;gap:8px}
+  .value-row .tag{
+    flex:0 0 52px;font-size:12px;color:var(--muted);text-transform:uppercase;
+  }
+  .value-row input{
+    flex:1;border:1px solid var(--border);border-radius:7px;padding:8px 10px;font-size:13.5px;
+    font-family:"Consolas","SF Mono",monospace;outline:0;background:#fff;color:var(--text);
+  }
+  .value-row input:focus{border-color:var(--primary)}
+  .copy-btn{
+    flex:0 0 64px;border:1px solid var(--border);background:#fff;color:var(--text);
+    padding:8px 0;border-radius:7px;font-size:12.5px;cursor:pointer;transition:.15s;
+  }
+  .copy-btn:hover{border-color:var(--primary);color:var(--primary)}
+  .copy-btn.done{background:var(--primary);border-color:var(--primary);color:#fff}
+
+  .sliders{margin-top:18px;display:flex;flex-direction:column;gap:12px}
+  .slider-row{display:grid;grid-template-columns:24px 1fr 48px;align-items:center;gap:10px}
+  .slider-row .ch{font-size:12px;font-weight:600}
+  .slider-row .ch.r{color:#e74c3c}.slider-row .ch.g{color:#2e9e5b}.slider-row .ch.b{color:#2f7cf6}
+  .slider-row input[type=range]{width:100%;accent-color:var(--primary);cursor:pointer}
+  .slider-row .num{font-size:13px;font-family:"Consolas",monospace;text-align:right}
+
+  .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+  .actions button{
+    border:1px solid var(--border);background:#fff;color:var(--text);
+    padding:9px 14px;border-radius:7px;font-size:13px;cursor:pointer;transition:.15s;
+  }
+  .actions button:hover{border-color:var(--primary);color:var(--primary)}
+  .actions button.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  .actions button.primary:hover{background:var(--primary-dark)}
+
+  /* 色板 */
+  .palette{margin-top:18px}
+  .palette h3{font-size:13px;margin-bottom:10px;color:var(--text)}
+  .swatches{display:grid;grid-template-columns:repeat(12,1fr);gap:6px}
+  .swatches button{
+    aspect-ratio:1;border-radius:6px;border:1px solid rgba(0,0,0,.12);cursor:pointer;transition:.12s;
+  }
+  .swatches button:hover{transform:scale(1.12);box-shadow:0 2px 6px rgba(0,0,0,.25)}
+  .hint{color:var(--muted);font-size:12px;margin-top:12px}
+
+  @media (max-width:760px){
+    .swatches{grid-template-columns:repeat(8,1fr)}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>在线拾色器</h1>
+    <p>本地浏览器取色，数据不上传；支持 HSV 面板选色、RGB/HEX/HSL 互转、复制色值、历史与预设色板，Chrome/Edge 还可直接拾取屏幕颜色。</p>
+  </header>
+
+  <div class="main">
+    <!-- ===== 左列 ===== -->
+    <div class="col">
+      <div class="sv-panel" id="svPanel">
+        <div class="sv-handle" id="svHandle"></div>
+      </div>
+
+      <div class="bar">
+        <div class="bar-label"><span>色相 Hue</span><span id="hueVal">0°</span></div>
+        <div class="hue-bar" id="hueBar"><div class="bar-handle" id="hueHandle"></div></div>
+      </div>
+
+      <div class="bar">
+        <div class="bar-label"><span>不透明度 Alpha</span><span id="alphaVal">100%</span></div>
+        <div class="alpha-bar" id="alphaBar"><div class="bar-handle" id="alphaHandle"></div></div>
+      </div>
+    </div>
+
+    <!-- ===== 右列 ===== -->
+    <div class="col">
+      <div class="preview">
+        <div class="fill" id="previewFill"></div>
+        <div class="hex" id="previewHex">#16A085</div>
+      </div>
+
+      <div class="value-list">
+        <div class="value-row">
+          <span class="tag">HEX</span>
+          <input id="hexInput" spellcheck="false">
+          <button class="copy-btn" data-copy="hex">复制</button>
+        </div>
+        <div class="value-row">
+          <span class="tag">RGB</span>
+          <input id="rgbInput" spellcheck="false">
+          <button class="copy-btn" data-copy="rgb">复制</button>
+        </div>
+        <div class="value-row">
+          <span class="tag">HSL</span>
+          <input id="hslInput" spellcheck="false">
+          <button class="copy-btn" data-copy="hsl">复制</button>
+        </div>
+        <div class="value-row">
+          <span class="tag">RGBA</span>
+          <input id="rgbaInput" spellcheck="false">
+          <button class="copy-btn" data-copy="rgba">复制</button>
+        </div>
+      </div>
+
+      <div class="sliders">
+        <div class="slider-row">
+          <span class="ch r">R</span>
+          <input type="range" id="rSlider" min="0" max="255" value="22">
+          <span class="num" id="rNum">22</span>
+        </div>
+        <div class="slider-row">
+          <span class="ch g">G</span>
+          <input type="range" id="gSlider" min="0" max="255" value="160">
+          <span class="num" id="gNum">160</span>
+        </div>
+        <div class="slider-row">
+          <span class="ch b">B</span>
+          <input type="range" id="bSlider" min="0" max="255" value="133">
+          <span class="num" id="bNum">133</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="pickScreen">🎯 屏幕取色</button>
+        <button id="randomBtn">🎲 随机颜色</button>
+        <button id="clearHistory">清空历史</button>
+      </div>
+
+      <div class="palette">
+        <h3>历史颜色</h3>
+        <div class="swatches" id="historyBox"></div>
+      </div>
+      <div class="palette">
+        <h3>预设色板</h3>
+        <div class="swatches" id="presetBox"></div>
+      </div>
+      <p class="hint">提示：在 HEX 输入框直接输入 #rrggbb 或 #rgb 回车即可回填；点击任意色板可快速选中。</p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================= 颜色转换 ================= */
+function hsvToRgb(h, s, v){
+  s /= 100; v /= 100;
+  const c = v * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = v - c;
+  let r, g, b;
+  if (h < 60)      { r = c; g = x; b = 0; }
+  else if (h < 120){ r = x; g = c; b = 0; }
+  else if (h < 180){ r = 0; g = c; b = x; }
+  else if (h < 240){ r = 0; g = x; b = c; }
+  else if (h < 300){ r = x; g = 0; b = c; }
+  else             { r = c; g = 0; b = x; }
+  return {
+    r: Math.round((r + m) * 255),
+    g: Math.round((g + m) * 255),
+    b: Math.round((b + m) * 255)
+  };
+}
+function rgbToHsv(r, g, b){
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d){
+    if (max === r) h = 60 * (((g - b) / d) % 6);
+    else if (max === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+    if (h < 0) h += 360;
+  }
+  const s = max ? d / max : 0;
+  return { h: Math.round(h), s: Math.round(s * 100), v: Math.round(max * 100) };
+}
+function rgbToHsl(r, g, b){
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d){
+    if (max === r) h = 60 * (((g - b) / d) % 6);
+    else if (max === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+    if (h < 0) h += 360;
+  }
+  const l = (max + min) / 2;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+function toHex(n){ return n.toString(16).padStart(2, "0"); }
+function rgbToHex(r, g, b){ return "#" + toHex(r) + toHex(g) + toHex(b); }
+function parseHex(str){
+  str = str.trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{3}$/.test(str)){
+    str = str.split("").map(c => c + c).join("");
+  }
+  if (!/^[0-9a-fA-F]{6}$/.test(str)) return null;
+  return {
+    r: parseInt(str.slice(0,2), 16),
+    g: parseInt(str.slice(2,4), 16),
+    b: parseInt(str.slice(4,6), 16)
+  };
+}
+
+/* ================= 状态 ================= */
+const _initHsv = rgbToHsv(22, 160, 133);
+const state = { h: _initHsv.h, s: _initHsv.s, v: _initHsv.v, a: 1 }; // 初始 #16a085
+
+const $ = id => document.getElementById(id);
+const els = {
+  svPanel: $("svPanel"), svHandle: $("svHandle"),
+  hueBar: $("hueBar"), hueHandle: $("hueHandle"), hueVal: $("hueVal"),
+  alphaBar: $("alphaBar"), alphaHandle: $("alphaHandle"), alphaVal: $("alphaVal"),
+  previewFill: $("previewFill"), previewHex: $("previewHex"),
+  hexInput: $("hexInput"), rgbInput: $("rgbInput"), hslInput: $("hslInput"), rgbaInput: $("rgbaInput"),
+  rSlider: $("rSlider"), gSlider: $("gSlider"), bSlider: $("bSlider"),
+  rNum: $("rNum"), gNum: $("gNum"), bNum: $("bNum"),
+  historyBox: $("historyBox"), presetBox: $("presetBox")
+};
+
+let history = [];
+
+function currentRgb(){ return hsvToRgb(state.h, state.s, state.v); }
+
+function render(){
+  const { r, g, b } = currentRgb();
+  const hex = rgbToHex(r, g, b).toUpperCase();
+  const hsl = rgbToHsl(r, g, b);
+  const a = state.a;
+
+  // 面板背景随色相
+  els.svPanel.style.background = `hsl(${state.h},100%,50%)`;
+  // SV 手柄位置
+  els.svHandle.style.left = state.s + "%";
+  els.svHandle.style.top = (100 - state.v) + "%";
+  els.svHandle.style.background = `rgb(${r},${g},${b})`;
+  // 色相手柄
+  els.hueHandle.style.left = (state.h / 360 * 100) + "%";
+  els.hueVal.textContent = state.h + "°";
+  // 透明度
+  els.alphaHandle.style.left = (a * 100) + "%";
+  els.alphaVal.textContent = Math.round(a * 100) + "%";
+  els.alphaBar.style.setProperty("--cur", `rgb(${r},${g},${b})`);
+
+  // 预览与色值
+  els.previewFill.style.background = `rgba(${r},${g},${b},${a})`;
+  els.previewHex.textContent = hex;
+  els.previewHex.style.color = state.v > 55 ? "#fff" : "#2c3e50";
+
+  els.hexInput.value = hex;
+  els.rgbInput.value = `rgb(${r}, ${g}, ${b})`;
+  els.hslInput.value = `hsl(${hsl.h}, ${hsl.s}%, ${hsl.l}%)`;
+  els.rgbaInput.value = `rgba(${r}, ${g}, ${b}, ${a.toFixed(2).replace(/0$/,"")})`;
+
+  // RGB 滑块
+  els.rSlider.value = r; els.gSlider.value = g; els.bSlider.value = b;
+  els.rNum.textContent = r; els.gNum.textContent = g; els.bNum.textContent = b;
+}
+
+function setFromRgb(r, g, b){
+  const hsv = rgbToHsv(r, g, b);
+  state.h = hsv.h; state.s = hsv.s; state.v = hsv.v;
+  render();
+}
+
+/* ================= 拖动：SV 面板 ================= */
+function pickFromPanel(e){
+  const rect = els.svPanel.getBoundingClientRect();
+  const x = Math.min(Math.max(e.clientX - rect.left, 0), rect.width);
+  const y = Math.min(Math.max(e.clientY - rect.top, 0), rect.height);
+  state.s = Math.round(x / rect.width * 100);
+  state.v = Math.round((1 - y / rect.height) * 100);
+  render();
+}
+function bindDrag(el, onMove){
+  const start = e => {
+    e.preventDefault();
+    onMove(e);
+    const move = ev => onMove(ev);
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  el.addEventListener("pointerdown", start);
+}
+bindDrag(els.svPanel, pickFromPanel);
+
+/* ================= 拖动：色相 / 透明度 ================= */
+function pickHue(e){
+  const rect = els.hueBar.getBoundingClientRect();
+  const x = Math.min(Math.max(e.clientX - rect.left, 0), rect.width);
+  state.h = Math.round(x / rect.width * 360);
+  render();
+}
+function pickAlpha(e){
+  const rect = els.alphaBar.getBoundingClientRect();
+  const x = Math.min(Math.max(e.clientX - rect.left, 0), rect.width);
+  state.a = Math.round(x / rect.width * 100) / 100;
+  render();
+}
+bindDrag(els.hueBar, pickHue);
+bindDrag(els.alphaBar, pickAlpha);
+
+/* ================= RGB 滑块 ================= */
+[["r","rSlider","rNum"],["g","gSlider","gNum"],["b","bSlider","bNum"]].forEach(([ch, sid, nid]) => {
+  $(sid).addEventListener("input", () => {
+    const rgb = currentRgb();
+    rgb[ch] = +$(sid).value;
+    setFromRgb(rgb.r, rgb.g, rgb.b);
+  });
+});
+
+/* ================= HEX 输入 ================= */
+els.hexInput.addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  const c = parseHex(els.hexInput.value);
+  if (c) setFromRgb(c.r, c.g, c.b);
+});
+els.hexInput.addEventListener("blur", () => {
+  const c = parseHex(els.hexInput.value);
+  if (c) setFromRgb(c.r, c.g, c.b); else render();
+});
+
+/* ================= 复制 ================= */
+function copyText(text, btn){
+  const done = () => {
+    btn.classList.add("done");
+    btn.textContent = "已复制";
+    setTimeout(() => { btn.classList.remove("done"); btn.textContent = "复制"; }, 1200);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else {
+    fallbackCopy(text, done);
+  }
+}
+function fallbackCopy(text, done){
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  document.execCommand("copy"); document.body.removeChild(ta); done();
+}
+document.querySelectorAll(".copy-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const map = { hex: els.hexInput, rgb: els.rgbInput, hsl: els.hslInput, rgba: els.rgbaInput };
+    copyText(map[btn.dataset.copy].value, btn);
+  });
+});
+
+/* ================= 屏幕取色 ================= */
+$("pickScreen").addEventListener("click", async () => {
+  if (!window.EyeDropper){
+    alert("当前浏览器不支持屏幕取色，请使用 Chrome 或 Edge 打开本页面。");
+    return;
+  }
+  try {
+    const ed = new EyeDropper();
+    const res = await ed.open();
+    const c = parseHex(res.sRGBHex);
+    if (c) setFromRgb(c.r, c.g, c.b);
+  } catch (_) { /* 用户取消取色 */ }
+});
+
+/* ================= 随机 ================= */
+$("randomBtn").addEventListener("click", () => {
+  state.h = Math.round(Math.random() * 360);
+  state.s = Math.round(40 + Math.random() * 60);
+  state.v = Math.round(40 + Math.random() * 50);
+  render();
+  pushHistory();
+});
+
+/* ================= 色板 ================= */
+const PRESETS = [
+  "#000000","#333333","#666666","#999999","#CCCCCC","#FFFFFF",
+  "#E74C3C","#E67E22","#F1C40F","#2ECC71","#16A085","#2F7CF6",
+  "#34495E","#8E44AD","#E91E63","#FF6B6B","#FFD93D","#6BCB77",
+  "#4D96FF","#9D4EDD","#FF8A3D","#57CC99","#388087","#FD6F96"
+];
+function buildSwatches(box, colors, onClick){
+  box.innerHTML = "";
+  colors.forEach(hex => {
+    const b = document.createElement("button");
+    b.style.background = hex;
+    b.title = hex;
+    b.addEventListener("click", () => {
+      const c = parseHex(hex);
+      if (c) setFromRgb(c.r, c.g, c.b);
+      onClick && onClick();
+    });
+    box.appendChild(b);
+  });
+}
+function pushHistory(){
+  const hex = els.hexInput.value;
+  history = [hex, ...history.filter(x => x !== hex)].slice(0, 24);
+  buildSwatches(els.historyBox, history);
+}
+$("clearHistory").addEventListener("click", () => { history = []; buildSwatches(els.historyBox, history); });
+buildSwatches(els.presetBox, PRESETS);
+
+/* 选色后记录历史：监听面板与滑块的最终落色 */
+["pointerup", "change"].forEach(evt => {
+  document.addEventListener(evt, () => {
+    // 仅在已有一次完整交互后记录，避免初始化时写入
+    if (interacted) pushHistory();
+  });
+});
+let interacted = false;
+document.body.addEventListener("pointerdown", () => { interacted = true; }, { once: true });
+
+render();
+</script>
+</body>
+</html>

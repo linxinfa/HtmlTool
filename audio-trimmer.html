@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>多轨音频剪辑 · 裁剪 / 分割 / 变速 / 混合导出 WAV</title>
+<style>
+  :root{
+    --bg:#15171c;
+    --panel:#1f2229;
+    --panel-2:#262a33;
+    --line:#2e323b;
+    --text:#e6e9ef;
+    --muted:#8b93a3;
+    --accent:#ff6b8a;
+    --blue:#3b82f6;
+    --orange:#ff5a3c;
+    --green:#22c55e;
+    --danger:#ef4444;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background:var(--bg);color:var(--text);min-height:100vh;
+    display:flex;flex-direction:column;
+  }
+  header{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:14px 22px;border-bottom:1px solid var(--line);flex-wrap:wrap;
+  }
+  header .title h1{font-size:17px;font-weight:700}
+  header .title p{font-size:12px;color:var(--muted);margin-top:3px}
+  .header-actions{display:flex;gap:10px}
+  button{
+    font:inherit;font-size:13px;border:1px solid var(--line);
+    background:var(--panel-2);color:var(--text);border-radius:9px;
+    padding:8px 13px;cursor:pointer;transition:background .15s,border-color .15s,opacity .15s;
+    display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+  }
+  button:hover:not(:disabled){background:#313642;border-color:#3d4350}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+  button.primary:hover:not(:disabled){background:#2f6fe0}
+  button.export{background:var(--orange);border-color:var(--orange);color:#fff}
+  button.export:hover:not(:disabled){background:#e84e31}
+  button.danger{color:#fca5a5}
+  button.danger:hover:not(:disabled){background:#3a2626;border-color:#5a2e2e}
+  button.mini{padding:4px 8px;font-size:12px;border-radius:7px}
+  button.on{background:#3b2f16;border-color:#a16207;color:#fbbf24}
+
+  .toolbar{
+    display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+    padding:12px 22px;border-bottom:1px solid var(--line);background:var(--panel);
+  }
+  .toolbar .group{display:flex;align-items:center;gap:8px;padding-right:14px;border-right:1px solid var(--line)}
+  .toolbar .group:last-child{border-right:none}
+  .toolbar label.ctl{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+  .toolbar select,.toolbar input[type=number]{
+    background:var(--panel-2);border:1px solid var(--line);color:var(--text);
+    border-radius:8px;padding:6px 8px;font-size:12px;outline:none;
+  }
+  .toolbar input[type=number]{width:64px}
+  .toolbar input[type=range]{width:100px;accent-color:var(--accent)}
+  .toolbar input[type=checkbox]{accent-color:var(--blue);width:14px;height:14px}
+
+  main{flex:1;padding:18px 22px;display:flex;flex-direction:column;gap:14px}
+  .timeline-card{
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:14px;position:relative;overflow:hidden;
+  }
+  .empty-state{
+    display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;
+    color:var(--muted);background:rgba(21,23,28,.55);border-radius:10px;cursor:pointer;
+    min-height:320px;transition:border-color .15s,background .15s;border:2px dashed transparent;
+  }
+  .empty-state.dragover{border-color:var(--blue);background:rgba(59,130,246,.1);color:var(--blue)}
+  .empty-state .big{font-size:15px;font-weight:600;color:var(--text)}
+  .empty-state .small{font-size:12px}
+  .empty-state .upload-ico{width:52px;height:52px;border-radius:14px;background:var(--panel-2);display:flex;align-items:center;justify-content:center;font-size:24px}
+
+  .timeline{display:none;flex-direction:column;gap:10px;position:relative}
+  .playhead-line{
+    position:absolute;top:0;bottom:0;width:1.5px;background:#ef4444;
+    z-index:20;pointer-events:none;display:none;
+  }
+  .playhead-line::before{
+    content:'';position:absolute;top:0;left:-4.5px;width:0;height:0;
+    border-left:5px solid transparent;border-right:5px solid transparent;
+    border-top:9px solid #ef4444;
+  }
+  .timeline.active{display:flex}
+  .ruler-row{display:flex;gap:10px}
+  .head-spacer{width:190px;flex:none}
+  .ruler-wrap{flex:1;position:relative;min-width:0}
+  canvas#ruler{display:block;width:100%;height:34px;border-radius:8px;background:#17191f;touch-action:none}
+
+  .track-row{display:flex;gap:10px;align-items:stretch}
+  .track-head{
+    width:190px;flex:none;border:1px solid var(--line);border-radius:10px;
+    background:var(--panel-2);padding:10px;display:flex;flex-direction:column;gap:8px;
+    cursor:pointer;transition:border-color .15s;
+  }
+  .track-row.active .track-head{border-color:var(--accent)}
+  .track-head .name-row{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
+  .track-head .name-row .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+  .track-head .name-row .tname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .track-head .name-row .tname[contenteditable]{outline:1px solid var(--blue);border-radius:4px;padding:0 4px}
+  .track-head .ctl-row{display:flex;align-items:center;gap:8px}
+  .track-head .ctl-row input[type=range]{flex:1;accent-color:var(--accent);min-width:0}
+  .track-head .meta-line{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .wave-wrap{flex:1;position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);min-width:0}
+  canvas.wave{display:block;width:100%;height:116px;touch-action:none;cursor:default}
+
+  .meta{display:flex;flex-wrap:wrap;gap:22px;padding:4px;font-size:12.5px;color:var(--muted)}
+  .meta b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+  .meta .item span{margin-right:6px}
+
+  .clips-panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .clips-panel h2{font-size:13px;font-weight:600;margin-bottom:10px}
+  .clip-list{display:flex;flex-direction:column;gap:8px;max-height:170px;overflow-y:auto}
+  .clip-row{
+    display:flex;align-items:center;gap:12px;padding:9px 12px;border:1px solid var(--line);
+    border-radius:10px;background:var(--panel-2);font-size:12.5px;cursor:pointer;
+  }
+  .clip-row.active{border-color:var(--accent);background:#2d2329}
+  .clip-row .idx{color:var(--muted);width:22px}
+  .clip-row .range{font-variant-numeric:tabular-nums}
+  .clip-row .dur{margin-left:auto;color:var(--muted)}
+  .clip-row .del{padding:5px 9px;font-size:12px}
+  footer{padding:10px 22px;font-size:11.5px;color:var(--muted);border-top:1px solid var(--line)}
+  kbd{background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:11px}
+  .toast{
+    position:fixed;left:50%;bottom:36px;transform:translateX(-50%);
+    background:#262a33;border:1px solid var(--line);color:var(--text);
+    padding:10px 16px;border-radius:10px;font-size:13px;z-index:100;
+    box-shadow:0 8px 24px rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .2s;
+  }
+  .toast.show{opacity:1}
+
+  @media (max-width:720px){
+    .track-head,.head-spacer{width:130px}
+    .track-head .ctl-row{flex-wrap:wrap}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title">
+    <h1>多轨音频剪辑</h1>
+    <p>多条音轨独立剪辑，共享时间线与选区；各轨音量 / 静音独立控制，多轨混合并防削波后导出 WAV</p>
+  </div>
+  <div class="header-actions">
+    <button id="addTrackBtn" class="primary">＋ 添加音轨</button>
+    <button id="exportBtn" class="export" disabled>⤓ 导出 WAV</button>
+  </div>
+</header>
+
+<div class="toolbar">
+  <div class="group">
+    <button id="playBtn" disabled>▶ 播放</button>
+    <button id="playSelBtn" disabled>▷ 播放选区</button>
+    <button id="stopBtn" disabled>■ 停止</button>
+  </div>
+  <div class="group">
+    <button id="undoBtn" disabled>↩ 撤销</button>
+    <button id="redoBtn" disabled>↪ 重做</button>
+  </div>
+  <div class="group">
+    <button id="splitBtn" disabled>✂ 按播放头分割</button>
+    <button id="delClipBtn" class="danger" disabled>删除选中片段</button>
+  </div>
+  <div class="group">
+    <button id="delSelBtn" disabled>删除选区</button>
+    <button id="keepSelBtn" disabled>保留选区</button>
+    <button id="resetSelBtn" disabled>全选</button>
+  </div>
+  <div class="group">
+    <label class="ctl">倍速
+      <select id="rateSel">
+        <option value="0.5">0.5×</option>
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option>
+        <option value="2">2×</option>
+      </select>
+    </label>
+    <label class="ctl">淡入(s)
+      <input type="number" id="fadeInInput" min="0" max="60" step="0.1" value="0">
+    </label>
+    <label class="ctl">淡出(s)
+      <input type="number" id="fadeOutInput" min="0" max="60" step="0.1" value="0">
+    </label>
+    <label class="ctl"><input type="checkbox" id="loopChk"> 循环播放</label>
+  </div>
+</div>
+
+<main>
+  <section class="timeline-card">
+    <div id="emptyState" class="empty-state">
+      <div class="upload-ico">🎵</div>
+      <div class="big" id="emptyTitle">点击添加第一条音轨，或把音频文件拖到这里</div>
+      <div class="small">支持 MP3 / WAV / M4A / OGG / FLAC / AAC 等可解码格式，可批量拖入多条轨道混合</div>
+    </div>
+    <div class="timeline" id="timeline">
+      <div class="ruler-row">
+        <div class="head-spacer"></div>
+        <div class="ruler-wrap"><canvas id="ruler"></canvas></div>
+      </div>
+      <div id="trackRows"></div>
+      <div id="playheadLine" class="playhead-line"></div>
+    </div>
+  </section>
+
+  <section class="meta" id="meta"></section>
+
+  <section class="clips-panel">
+    <h2 id="clipListTitle">保留片段</h2>
+    <div class="clip-list" id="clipList"></div>
+  </section>
+</main>
+
+<footer>
+  操作提示：点击波形 / 标尺任意位置跳转，播放中点击从该处继续播；按住片段左右拖动，可在轨道内自由摆放位置；双击轨道名可重命名。
+  <kbd>空格</kbd> 播放/暂停 · <kbd>B</kbd> 分割 · <kbd>Del</kbd> 删除选中 · <kbd>←</kbd>/<kbd>→</kbd> 微调 · <kbd>Home</kbd>/<kbd>End</kbd> 首尾。所有处理均在本地浏览器完成，音频不上传服务器。
+</footer>
+
+<div class="toast" id="toast"></div>
+<input type="file" id="fileInput" accept="audio/*,video/*" multiple hidden>
+
+<script>
+(function(){
+'use strict';
+
+/* ================= 状态 =================
+   片段模型：clip = { id, srcStart, srcEnd, at }
+   - srcStart/srcEnd：引用源 buffer 内的区间（分割/裁剪时固定，平移不改变）
+   - at：片段在时间线上的放置起点（拖拽平移只改 at）
+   时间线区间：[at, at+len)，len = srcEnd-srcStart */
+var state = {
+  tracks: [],            // {id,name,buffer,peaks,duration,clips,selId,volume,muted}
+  activeId: null,
+  sel: { a: 0, b: 0 },
+  playhead: 0,
+  playing: false,
+  sources: [],
+  playGains: {},
+  audioCtx: null,
+  t0: 0, offset: 0, rafId: null, stopAt: 0,
+  rate: 1, fadeIn: 0, fadeOut: 0, loop: false,
+  undo: [], redo: [],
+  drag: null, dragOff: 0,
+  dragClip: null,
+  replaceTarget: null,
+  loading: false
+};
+
+var canvasRuler = document.getElementById('ruler');
+var emptyState = document.getElementById('emptyState');
+var emptyTitle = document.getElementById('emptyTitle');
+var timeline = document.getElementById('timeline');
+var trackRows = document.getElementById('trackRows');
+var fileInput = document.getElementById('fileInput');
+var metaEl = document.getElementById('meta');
+var playheadLine = document.getElementById('playheadLine');
+var clipList = document.getElementById('clipList');
+var clipListTitle = document.getElementById('clipListTitle');
+var toastEl = document.getElementById('toast');
+
+var $ = function(id){ return document.getElementById(id); };
+var playBtn=$('playBtn'), playSelBtn=$('playSelBtn'), stopBtn=$('stopBtn'),
+    undoBtn=$('undoBtn'), redoBtn=$('redoBtn'),
+    splitBtn=$('splitBtn'), delClipBtn=$('delClipBtn'), delSelBtn=$('delSelBtn'),
+    keepSelBtn=$('keepSelBtn'), resetSelBtn=$('resetSelBtn'), exportBtn=$('exportBtn'),
+    addTrackBtn=$('addTrackBtn');
+
+var RULER_H = 34, WAVE_H = 116;
+var uid = function(){ return 't' + Math.random().toString(36).slice(2,9); };
+var toastTimer = null;
+
+/* ================= 基础工具 ================= */
+function fmtTime(sec){
+  if(!isFinite(sec) || sec<0) sec = 0;
+  var m = Math.floor(sec/60), s = sec - m*60;
+  var ss = s.toFixed(2).padStart(5,'0');
+  return (m<10?'0':'') + m + ':' + ss;
+}
+function fmtRuler(t, step){
+  if(step < 1) return fmtTime(t);
+  return fmtTime(t).slice(0,5);
+}
+function clamp(v,lo,hi){ return Math.max(lo, Math.min(hi, v)); }
+function activeTrack(){ return state.tracks.find(function(t){ return t.id===state.activeId; }) || null; }
+
+function clipLen(c){ return Math.max(0, c.srcEnd - c.srcStart); }
+function clipStart(c){ return c.at; }
+function clipEnd(c){ return c.at + clipLen(c); }
+
+function mixEndTime(){
+  var end = 0;
+  state.tracks.forEach(function(t){ t.clips.forEach(function(c){ end = Math.max(end, clipEnd(c)); }); });
+  return end;
+}
+function showToast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ toastEl.classList.remove('show'); }, 2200);
+}
+function ensureCtx(){
+  if(!state.audioCtx){
+    var AC = window.AudioContext || window.webkitAudioContext;
+    state.audioCtx = new AC();
+  }
+  if(state.audioCtx.state === 'suspended') state.audioCtx.resume();
+  return state.audioCtx;
+}
+function isAudioFile(f){
+  if(!f) return false;
+  return /^audio\//.test(f.type) || /\.(mp3|wav|m4a|ogg|flac|aac|opus|aiff?|wma|webm|mp4|m4b)$/i.test(f.name);
+}
+
+/* ================= 波形峰值 ================= */
+function computePeaks(buffer, buckets){
+  var ch = buffer.numberOfChannels, len = buffer.length;
+  var data = [];
+  for(var c=0;c<ch;c++) data.push(buffer.getChannelData(c));
+  var peaks = new Float32Array(buckets);
+  var per = Math.max(1, Math.floor(len / buckets));
+  for(var b=0;b<buckets;b++){
+    var start=b*per, end=Math.min(len,start+per), max=0;
+    var step = Math.max(1, Math.floor(per/48));
+    for(var i=start;i<end;i+=step){
+      for(var cc=0;cc<ch;cc++){
+        var v=Math.abs(data[cc][i]); if(v>max) max=v;
+      }
+    }
+    peaks[b]=max;
+  }
+  return peaks;
+}
+function sortClips(t){ t.clips.sort(function(a,b){ return a.at-b.at; }); }
+
+/* ================= 文件加载 ================= */
+function loadFiles(fileList){
+  var files = Array.prototype.filter.call(fileList, isAudioFile);
+  if(!files.length){ showToast('未识别到音频文件'); return; }
+
+  /* 替换单轨：直接解码填充 */
+  if(state.replaceTarget){
+    var repFile = files[0];
+    var repReader = new FileReader();
+    repReader.onload = function(e){
+      ensureCtx();
+      state.audioCtx.decodeAudioData(e.target.result, function(buffer){
+        var t = state.tracks.find(function(x){ return x.id===state.replaceTarget; });
+        if(t) replaceTrack(t, buffer, repFile.name);
+        state.replaceTarget = null;
+      }, function(){ showToast('音频解码失败，格式可能不受支持'); state.replaceTarget=null; });
+    };
+    repReader.readAsArrayBuffer(repFile);
+    return;
+  }
+
+  state.loading = true;
+  emptyTitle.textContent = '音频解码中…';
+  var results = [], pending = files.length;
+  files.forEach(function(f, idx){
+    var reader = new FileReader();
+    reader.onload = function(e){
+      ensureCtx();
+      state.audioCtx.decodeAudioData(e.target.result, function(buffer){
+        results.push({ idx:idx, buffer:buffer, fname:f.name });
+        if(--pending === 0) flushTracks();
+      }, function(){
+        if(--pending === 0) flushTracks();
+        showToast('部分音频解码失败，格式可能不受支持');
+      });
+    };
+    reader.readAsArrayBuffer(f);
+  });
+  function flushTracks(){
+    state.loading = false;
+    emptyTitle.textContent = '点击添加第一条音轨，或把音频文件拖到这里';
+    results.sort(function(a,b){ return a.idx-b.idx; });
+    results.forEach(function(r){ addTrack(r.buffer, r.fname); });
+  }
+}
+
+function trackName(fname){
+  var base = (fname||'').replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim();
+  return base || ('音轨 ' + (state.tracks.length+1));
+}
+
+function makeClip(srcStart, srcEnd, at){
+  return { id: uid(), srcStart: srcStart, srcEnd: srcEnd, at: at };
+}
+
+function addTrack(buffer, fname){
+  var track = {
+    id: uid(), name: trackName(fname), buffer: buffer,
+    peaks: computePeaks(buffer, 1024), duration: buffer.duration,
+    clips: [ makeClip(0, buffer.duration, 0) ],
+    selId: null, volume: 1, muted: false
+  };
+  state.tracks.push(track);
+  state.activeId = track.id;
+  if(state.tracks.length === 1){
+    state.sel = { a: 0, b: buffer.duration };
+    state.playhead = 0;
+  }else{
+    var gd = globalDurationSafe();
+    state.sel.b = Math.max(state.sel.b, gd);
+    state.sel.a = clamp(state.sel.a, 0, gd);
+  }
+  afterEdit();
+}
+
+function globalDurationSafe(){
+  return state.tracks.reduce(function(max,t){ return Math.max(max, t.duration); }, 0);
+}
+
+function replaceTrack(track, buffer, fname){
+  stopSources();
+  track.buffer = buffer;
+  track.peaks = computePeaks(buffer, 1024);
+  track.duration = buffer.duration;
+  track.clips = [ makeClip(0, buffer.duration, 0) ];
+  track.selId = null;
+  track.name = trackName(fname);
+  state.activeId = track.id;
+  var gd = globalDurationSafe();
+  state.sel = { a: 0, b: gd };
+  state.playhead = 0;
+  afterEdit();
+}
+
+function removeTrack(id){
+  stopSources();
+  state.tracks = state.tracks.filter(function(t){ return t.id!==id; });
+  if(state.activeId === id) state.activeId = state.tracks.length ? state.tracks[0].id : null;
+  if(!state.tracks.length){
+    state.sel = {a:0,b:0}; state.playhead=0;
+  }else{
+    var gd = globalDurationSafe();
+    state.sel = {a:0,b:gd};
+  }
+  afterEdit();
+}
+
+/* ================= 历史 ================= */
+function snapshot(){
+  return state.tracks.map(function(t){
+    return { id:t.id, clips:t.clips.map(function(c){ return {id:c.id,srcStart:c.srcStart,srcEnd:c.srcEnd,at:c.at}; }),
+      selId:t.selId, volume:t.volume, muted:t.muted };
+  });
+}
+function pushHistory(){
+  state.undo.push(JSON.stringify(snapshot()));
+  if(state.undo.length>100) state.undo.shift();
+  state.redo = [];
+  updateHistoryBtns();
+}
+function applySnapshot(snap){
+  state.tracks.forEach(function(t){
+    var s = snap.find(function(x){ return x.id===t.id; });
+    if(s){ t.clips=s.clips.map(function(c){ return {id:c.id,srcStart:c.srcStart,srcEnd:c.srcEnd,at:c.at}; }); t.selId=s.selId; t.volume=s.volume; t.muted=s.muted; sortClips(t); }
+  });
+}
+function undo(){
+  if(!state.undo.length) return;
+  state.redo.push(JSON.stringify(snapshot()));
+  applySnapshot(JSON.parse(state.undo.pop()));
+  afterEdit();
+}
+function redo(){
+  if(!state.redo.length) return;
+  state.undo.push(JSON.stringify(snapshot()));
+  applySnapshot(JSON.parse(state.redo.pop()));
+  afterEdit();
+}
+function updateHistoryBtns(){
+  undoBtn.disabled = !state.undo.length;
+  redoBtn.disabled = !state.redo.length;
+}
+
+/* ================= 剪辑操作（作用于当前轨） ================= */
+function clipContains(track, t){
+  return track.clips.find(function(c){ return t>clipStart(c)+1e-4 && t<clipEnd(c)-1e-4; });
+}
+function splitAt(t){
+  var tr = activeTrack(); if(!tr) return;
+  var c = clipContains(tr, t); if(!c) return;
+  pushHistory();
+  var idx = tr.clips.indexOf(c);
+  var off = t - c.at;                       // 时间线内偏移
+  var srcSplit = c.srcStart + off;
+  var left = makeClip(c.srcStart, srcSplit, c.at);
+  var right = makeClip(srcSplit, c.srcEnd, t);
+  tr.clips.splice(idx, 1, left, right);
+  tr.selId = right.id;
+  sortClips(tr);
+  afterEdit();
+}
+function deleteSelectedClip(){
+  var tr = activeTrack(); if(!tr) return;
+  if(!tr.selId){ showToast('请先在波形或片段列表中选中一个片段'); return; }
+  pushHistory();
+  tr.clips = tr.clips.filter(function(c){ return c.id!==tr.selId; });
+  tr.selId = null;
+  sortClips(tr);
+  afterEdit();
+}
+function subtractSelection(){
+  var tr = activeTrack(); if(!tr || !tr.clips.length) return;
+  var a=state.sel.a, b=state.sel.b, out=[];
+  pushHistory();
+  tr.clips.forEach(function(c){
+    var s=clipStart(c), e=clipEnd(c);
+    if(e<=a || s>=b){ out.push(c); return; }
+    if(s<a){
+      var cutSrc=c.srcStart+(a-s);
+      out.push(makeClip(c.srcStart, cutSrc, s));
+    }
+    if(e>b){
+      var cutSrc2=c.srcStart+(b-s);
+      out.push(makeClip(cutSrc2, c.srcEnd, b));
+    }
+  });
+  tr.clips = out; tr.selId=null; sortClips(tr);
+  afterEdit();
+}
+function keepSelection(){
+  var tr = activeTrack(); if(!tr || !tr.clips.length) return;
+  var a=state.sel.a, b=state.sel.b, out=[];
+  pushHistory();
+  tr.clips.forEach(function(c){
+    var s=clipStart(c), e=clipEnd(c);
+    var ns=Math.max(s,a), ne=Math.min(e,b);
+    if(ne>ns+1e-4){
+      out.push(makeClip(c.srcStart+(ns-s), c.srcStart+(ne-s), ns));
+    }
+  });
+  tr.clips = out; tr.selId=null; sortClips(tr);
+  afterEdit();
+}
+
+/* ================= 播放 ================= */
+function stopSources(){
+  state.sources.forEach(function(s){ try{ s.stop(); }catch(e){} try{ s.disconnect(); }catch(e){} });
+  state.sources = [];
+  state.playGains = {};
+}
+function currentPlayTime(){
+  if(!state.playing || !state.sources.length || !state.audioCtx) return state.playhead;
+  return state.offset + (state.audioCtx.currentTime - state.t0) * state.rate;
+}
+function seekTo(t){
+  state.playhead = clamp(t, 0, Math.max(mixEndTime(), globalDurationSafe()));
+  if(state.playing){ play(); }
+  else{ updatePlayheadUI(); }
+}
+function buildGraph(ctxA){
+  var master = ctxA.createGain(); master.gain.value = 1;
+  var comp = ctxA.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.knee.value = 20; comp.ratio.value = 5;
+  comp.attack.value = 0.003; comp.release.value = 0.25;
+  master.connect(comp); comp.connect(ctxA.destination);
+  return master;
+}
+function play(fromSel){
+  if(!state.tracks.length) return;
+  ensureCtx();
+  stopSources();
+  var ctxA = state.audioCtx, now = ctxA.currentTime;
+  var master = buildGraph(ctxA);
+  var end = Math.max(mixEndTime(), globalDurationSafe());
+  var offset = clamp(fromSel ? state.sel.a : state.playhead, 0, end);
+  var stopAt = fromSel ? state.sel.b : end;
+  var rate = state.rate;
+
+  /* 试听淡入淡出包络（与导出一致）：淡入仅在从头开始时生效，淡出对齐播放结束点 */
+  var fi = Math.min(state.fadeIn, end/2), fo = Math.min(state.fadeOut, end/2);
+  if(fi > 0 && offset < 0.05){
+    master.gain.setValueAtTime(0.0001, now);
+    master.gain.linearRampToValueAtTime(1, now + fi/rate);
+  }else{
+    master.gain.setValueAtTime(1, now);
+  }
+  if(fo > 0){
+    var endCtx = now + Math.max(0, stopAt - offset)/rate;
+    master.gain.setValueAtTime(1, Math.max(now, endCtx - fo/rate));
+    master.gain.linearRampToValueAtTime(0.0001, endCtx);
+  }
+
+  state.playGains = {};
+  state.tracks.forEach(function(t){
+    if(t.muted || !t.clips.length) return;
+    var g = ctxA.createGain(); g.gain.value = t.volume;
+    g.connect(master); state.playGains[t.id] = g;
+    t.clips.slice().sort(function(a,b){ return a.at-b.at; }).forEach(function(c){
+      var s=clipStart(c), e=clipEnd(c);
+      if(e <= offset + 1e-4) return;
+      var src = ctxA.createBufferSource();
+      src.buffer = t.buffer;
+      src.playbackRate.value = state.rate;
+      var startOff = Math.max(offset, s);
+      var dur = Math.max(0, e - startOff);
+      var srcOff = c.srcStart + (startOff - s);
+      src.connect(g);
+      src.start(now + (startOff - offset) / state.rate, srcOff, dur);
+      state.sources.push(src);
+    });
+  });
+  state.t0 = now; state.offset = offset;
+  state.stopAt = stopAt;
+  state.playing = true;
+  playBtn.textContent = '⏸ 暂停';
+  updatePlayheadUI();
+  tick();
+}
+function pause(){
+  if(state.sources.length){ state.playhead = currentPlayTime(); stopSources(); }
+  state.playing = false;
+  playBtn.textContent = '▶ 播放';
+  updatePlayheadUI();
+}
+function stop(){
+  stopSources();
+  state.playing = false;
+  state.playhead = 0;
+  playBtn.textContent = '▶ 播放';
+  renderAll();
+}
+function tick(){
+  cancelAnimationFrame(state.rafId);
+  if(!state.playing) return;
+  state.playhead = currentPlayTime();
+  var end = state.stopAt || Math.max(mixEndTime(), globalDurationSafe());
+  if(state.playhead >= end - 1e-3){
+    if(state.loop){ state.playhead = 0; play(false); }
+    else{
+      // 自然播完：停在末尾，不回起点
+      state.playing = false;
+      stopSources();
+      playBtn.textContent = '▶ 播放';
+      updatePlayheadUI();
+    }
+    return;
+  }
+  updatePlayheadUI();
+  state.rafId = requestAnimationFrame(tick);
+}
+/* 播放中实时同步音量 / 静音 */
+function applyTrackLive(t){
+  var g = state.playGains[t.id];
+  if(g && state.audioCtx){
+    g.gain.setTargetAtTime(t.muted ? 0 : t.volume, state.audioCtx.currentTime, 0.02);
+  }
+}
+
+/* ================= 渲染 ================= */
+function setupCanvas(canvas, h){
+  var dpr = window.devicePixelRatio || 1;
+  var w = canvas.clientWidth || 600;
+  canvas.width = Math.round(w*dpr);
+  canvas.height = Math.round(h*dpr);
+  var c = canvas.getContext('2d');
+  c.setTransform(dpr,0,0,dpr,0,0);
+  return { w:w, h:h, ctx:c };
+}
+function timeToX(t, w){ var d=globalDurationSafe(); return d>0 ? t/d*w : 0; }
+function xToTime(x, w){ var d=globalDurationSafe(); return w>0 ? x/w*d : 0; }
+
+function pickStep(w){
+  var dur = globalDurationSafe();
+  var cand = [0.1,0.2,0.5,1,2,5,10,15,30,60,120,300,600];
+  for(var i=0;i<cand.length;i++){
+    if(w/dur*cand[i] >= 70) return cand[i];
+  }
+  return 600;
+}
+function inClip(track, t){
+  return track.clips.some(function(c){ return t>=clipStart(c)-1e-4 && t<=clipEnd(c)+1e-4; });
+}
+
+function drawRuler(){
+  var dim = setupCanvas(canvasRuler, RULER_H);
+  var w=dim.w, c=dim.ctx, dur=globalDurationSafe();
+  c.clearRect(0,0,w,RULER_H);
+  c.fillStyle='#17191f'; c.fillRect(0,0,w,RULER_H);
+
+  var step = pickStep(w);
+  c.strokeStyle='#2e323b'; c.fillStyle='#8b93a3'; c.lineWidth=1;
+  c.font='11px system-ui, sans-serif'; c.textAlign='left';
+  for(var t=0; t<=dur+1e-6; t+=step){
+    var x=timeToX(t,w);
+    c.beginPath(); c.moveTo(x,0); c.lineTo(x,RULER_H); c.stroke();
+    c.fillText(fmtRuler(t,step), x+5, 21);
+  }
+  var xa=timeToX(state.sel.a,w), xb=timeToX(state.sel.b,w);
+  c.fillStyle='rgba(59,130,246,.14)';
+  c.fillRect(xa,0,xb-xa,RULER_H);
+  c.strokeStyle='#3b82f6'; c.lineWidth=2;
+  [xa,xb].forEach(function(x){
+    c.beginPath(); c.moveTo(x,0); c.lineTo(x,RULER_H); c.stroke();
+    c.fillStyle='#3b82f6'; c.fillRect(x-6,6,12,20);
+  });
+}
+
+/* 在片段区间内绘制其源区间对应的波形 */
+function drawWave(canvas, track, isActive){
+  var dim = setupCanvas(canvas, WAVE_H);
+  var w=dim.w, c=dim.ctx;
+  c.clearRect(0,0,w,WAVE_H);
+  c.fillStyle='#17191f'; c.fillRect(0,0,w,WAVE_H);
+
+  var xa=timeToX(state.sel.a,w), xb=timeToX(state.sel.b,w);
+  c.fillStyle='rgba(59,130,246,.08)';
+  c.fillRect(xa,0,xb-xa,WAVE_H);
+
+  var n=track.peaks.length, midY=WAVE_H/2, dur=track.duration;
+
+  track.clips.forEach(function(cl){
+    var s=clipStart(cl), e=clipEnd(cl), len=clipLen(cl);
+    var x1=timeToX(s,w), x2=timeToX(e,w);
+    if(x2-x1 < 2) return;
+
+    // 片段背景
+    c.fillStyle = track.muted ? '#24272e' : (isActive ? 'rgba(255,107,138,.10)' : 'rgba(154,107,120,.10)');
+    c.fillRect(x1,0,x2-x1,WAVE_H);
+
+    // 波形：源区间 [srcStart,srcEnd) 映射到 [x1,x2]
+    for(var px=Math.ceil(x1); px<Math.floor(x2); px++){
+      var ratio=(px+0.5-x1)/(x2-x1);
+      var srcT=cl.srcStart+ratio*len;
+      var pi=clamp(Math.floor(srcT/dur*n),0,n-1);
+      var amp=track.peaks[pi]||0;
+      var bh=amp*(WAVE_H/2-10);
+      var col;
+      if(track.muted) col='#3a3f4a';
+      else col=isActive ? '#ff6b8a' : '#9a6b78';
+      c.fillStyle=col;
+      c.fillRect(px,midY-bh,1,bh*2);
+    }
+
+    // 选中边框
+    if(cl.id===track.selId){
+      c.strokeStyle='#ff6b8a'; c.lineWidth=1.5;
+      c.strokeRect(x1+0.5,5,x2-x1-1,WAVE_H-10);
+    }
+    // 片段时长标签（宽度足够时）
+    if(x2-x1>70){
+      c.fillStyle='rgba(230,233,239,.75)';
+      c.font='10px system-ui, sans-serif'; c.textAlign='center';
+      c.fillText(fmtTime(len), (x1+x2)/2, 18);
+    }
+  });
+}
+
+/* 播放针（悬浮红线）位置更新：仅改样式，不重建 DOM / 不重绘波形 */
+function updatePlayheadUI(){
+  if(!state.tracks.length){ playheadLine.style.display='none'; return; }
+  var headW = 190 + 10;
+  var wrapW = Math.max(0, timeline.clientWidth - headW);
+  var dur = globalDurationSafe();
+  var pct = dur>0 ? clamp(state.playhead/dur, 0, 1) : 0;
+  playheadLine.style.display='block';
+  playheadLine.style.left = (headW + pct*wrapW) + 'px';
+  var pt = document.getElementById('playheadTime');
+  if(pt) pt.textContent = fmtTime(state.playhead);
+}
+
+function redrawTrack(t){
+  var row=trackRows.querySelector('.track-row[data-id="'+t.id+'"]');
+  if(row) drawWave(row.querySelector('canvas.wave'), t, t.id===state.activeId);
+  renderClips();
+  renderMeta();
+}
+
+function renderRows(){
+  trackRows.innerHTML='';
+  state.tracks.forEach(function(t){
+    var row=document.createElement('div');
+    row.className='track-row' + (t.id===state.activeId?' active':'');
+    row.dataset.id=t.id;
+
+    var head=document.createElement('div');
+    head.className='track-head';
+    head.innerHTML =
+      '<div class="name-row"><span class="dot"></span><span class="tname" title="双击重命名"></span>' +
+        '<button class="mini" title="替换本轨音频">↺</button></div>' +
+      '<div class="ctl-row">' +
+        '<button class="mini mute" title="静音/取消静音">M</button>' +
+        '<input type="range" min="0" max="1" step="0.01" value="'+t.volume+'">' +
+        '<button class="mini del" title="删除该轨">✕</button>' +
+      '</div>' +
+      '<div class="meta-line"></div>';
+    var nameEl=head.querySelector('.tname');
+    nameEl.textContent=t.name;
+    head.querySelector('.meta-line').textContent=fmtTime(t.duration)+' · '+t.clips.length+' 段';
+    var muteBtn=head.querySelector('.mute');
+    muteBtn.classList.toggle('on', t.muted);
+    muteBtn.textContent=t.muted?'静音':'M';
+    var vol=head.querySelector('input[type=range]');
+    var delBtn=head.querySelector('.del');
+    var repBtn=head.querySelector('.mini[title="替换本轨音频"]');
+
+    head.addEventListener('click', function(e){
+      if(e.target.closest('input,button,[contenteditable]')) return;
+      state.activeId=t.id; afterEdit();
+    });
+
+    /* 双击重命名 */
+    nameEl.addEventListener('dblclick', function(){
+      nameEl.setAttribute('contenteditable','true');
+      nameEl.focus();
+      var range=document.createRange(); range.selectNodeContents(nameEl);
+      var sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    });
+    nameEl.addEventListener('keydown', function(e){
+      e.stopPropagation();
+      if(e.key==='Enter'){ nameEl.blur(); }
+      else if(e.key==='Escape'){ nameEl.textContent=t.name; nameEl.blur(); }
+    });
+    nameEl.addEventListener('blur', function(){
+      var v=nameEl.textContent.trim();
+      if(v) t.name=v; else nameEl.textContent=t.name;
+      nameEl.removeAttribute('contenteditable');
+      afterEdit();
+    });
+
+    muteBtn.addEventListener('click', function(e){
+      e.stopPropagation(); t.muted=!t.muted;
+      muteBtn.classList.toggle('on',t.muted);
+      muteBtn.textContent=t.muted?'静音':'M';
+      applyTrackLive(t); afterEdit();
+    });
+    vol.addEventListener('input', function(){
+      t.volume=parseFloat(vol.value);
+      applyTrackLive(t);
+    });
+    delBtn.addEventListener('click', function(e){ e.stopPropagation(); removeTrack(t.id); });
+    repBtn.addEventListener('click', function(e){
+      e.stopPropagation(); state.replaceTarget=t.id; fileInput.click();
+    });
+
+    var wrap=document.createElement('div');
+    wrap.className='wave-wrap';
+    var canvas=document.createElement('canvas');
+    canvas.className='wave';
+    wrap.appendChild(canvas);
+
+    canvas.addEventListener('pointerdown', function(e){
+      var rect=canvas.getBoundingClientRect();
+      var x=clamp(e.clientX-rect.left,0,rect.width);
+      var tHit=xToTime(x,rect.width);
+      state.activeId=t.id;
+      var c=clipContains(t,tHit);
+      if(c){
+        t.selId=c.id;
+        seekTo(tHit);
+        state.dragClip={ track:t, clip:c, grab:tHit-c.at, pre:JSON.stringify(snapshot()), moved:false };
+        canvas.setPointerCapture(e.pointerId);
+        canvas.style.cursor='grabbing';
+        /* 拖拽期间只轻量重绘本行，不重建 DOM，避免指针捕获失效 */
+        redrawTrack(t);
+      }else{
+        t.selId=null;
+        seekTo(tHit);
+        redrawTrack(t);
+      }
+    });
+
+    canvas.addEventListener('pointermove', function(e){
+      var d=state.dragClip;
+      var rect=canvas.getBoundingClientRect();
+      var x=clamp(e.clientX-rect.left,0,rect.width);
+      var tHit=xToTime(x,rect.width);
+      if(!d){
+        canvas.style.cursor = clipContains(t,tHit) ? 'ew-resize' : 'default';
+        return;
+      }
+      canvas.style.cursor='grabbing';
+      var len=clipLen(d.clip);
+      /* 仅限制不越出轨道首尾；片段可在轨道内自由平移（可留空隙，也可与相邻片段叠加） */
+      var min=0, max=Math.max(0, d.track.duration-len);
+      var newAt=clamp(tHit-d.grab, min, max);
+      if(Math.abs(newAt-d.clip.at)>1e-4) d.moved=true;
+      d.clip.at=newAt;
+      sortClips(d.track);
+      redrawTrack(d.track);
+    });
+
+    function endWaveDrag(){
+      var d=state.dragClip;
+      if(!d) return;
+      if(d.moved){
+        state.undo.push(d.pre);
+        if(state.undo.length>100) state.undo.shift();
+        state.redo=[];
+        updateHistoryBtns();
+      }
+      state.dragClip=null;
+      canvas.style.cursor='default';
+      afterEdit();
+    }
+    canvas.addEventListener('pointerup', endWaveDrag);
+    canvas.addEventListener('pointercancel', endWaveDrag);
+
+    row.appendChild(head); row.appendChild(wrap);
+    trackRows.appendChild(row);
+  });
+}
+
+function renderClips(){
+  var tr=activeTrack();
+  clipList.innerHTML='';
+  if(!tr){
+    clipListTitle.textContent='保留片段';
+    clipList.innerHTML='<div class="hint" style="padding:8px">请先选择一条音轨</div>';
+    return;
+  }
+  clipListTitle.textContent='保留片段 · ' + tr.name;
+  tr.clips.forEach(function(c,i){
+    var row=document.createElement('div');
+    row.className='clip-row' + (c.id===tr.selId?' active':'');
+    row.innerHTML=
+      '<span class="idx">#'+(i+1)+'</span>' +
+      '<span class="range">'+fmtTime(clipStart(c))+' — '+fmtTime(clipEnd(c))+'</span>' +
+      '<span class="dur">时长 '+fmtTime(clipLen(c))+'</span>' +
+      '<button class="del">删除</button>';
+    row.addEventListener('click', function(e){
+      if(e.target.classList.contains('del')){
+        pushHistory();
+        tr.clips=tr.clips.filter(function(x){ return x.id!==c.id; });
+        if(tr.selId===c.id) tr.selId=null;
+        sortClips(tr); afterEdit(); return;
+      }
+      tr.selId=c.id; state.playhead=clipStart(c); seekTo(clipStart(c)); afterEdit();
+    });
+    clipList.appendChild(row);
+  });
+  if(!tr.clips.length) clipList.innerHTML='<div class="hint" style="padding:8px">当前轨没有保留片段</div>';
+}
+
+function renderMeta(){
+  var gd=globalDurationSafe();
+  var kept=mixEndTime();
+  var sr=state.tracks.length?state.tracks[0].buffer.sampleRate:0;
+  metaEl.innerHTML =
+    '<div class="item"><span>音轨数</span><b>'+state.tracks.length+'</b></div>' +
+    '<div class="item"><span>总时长</span><b>'+fmtTime(gd)+'</b></div>' +
+    '<div class="item"><span>选区</span><b>'+fmtTime(state.sel.a)+' — '+fmtTime(state.sel.b)+'</b>（'+fmtTime(state.sel.b-state.sel.a)+'）</div>' +
+    '<div class="item"><span>保留跨度</span><b>'+fmtTime(kept)+'</b></div>' +
+    '<div class="item"><span>采样率</span><b>'+(sr?sr+' Hz':'—')+'</b></div>' +
+    '<div class="item"><span>播放位置</span><b id="playheadTime">'+fmtTime(state.playhead)+'</b></div>';
+}
+
+function renderButtons(){
+  var has=!!activeTrack();
+  playBtn.disabled=!state.tracks.length;
+  playSelBtn.disabled=!state.tracks.length;
+  stopBtn.disabled=!state.tracks.length;
+  splitBtn.disabled=!has;
+  delClipBtn.disabled=!has;
+  delSelBtn.disabled=!has;
+  keepSelBtn.disabled=!has;
+  resetSelBtn.disabled=!has;
+  exportBtn.disabled=!state.tracks.length;
+  updateHistoryBtns();
+}
+
+function renderAll(){
+  if(!state.tracks.length){
+    emptyState.style.display='flex';
+    timeline.classList.remove('active');
+  }else{
+    emptyState.style.display='none';
+    timeline.classList.add('active');
+  }
+  renderRows();
+  drawRuler();
+  state.tracks.forEach(function(t){
+    var row=trackRows.querySelector('.track-row[data-id="'+t.id+'"]');
+    if(row) drawWave(row.querySelector('canvas.wave'), t, t.id===state.activeId);
+  });
+  renderClips();
+  renderMeta();
+  renderButtons();
+  updatePlayheadUI();
+}
+
+function afterEdit(){ renderAll(); }
+
+/* ================= 标尺指针交互（全局选区） ================= */
+canvasRuler.addEventListener('pointerdown', function(e){
+  if(!state.tracks.length) return;
+  var rect=canvasRuler.getBoundingClientRect();
+  var x=clamp(e.clientX-rect.left,0,rect.width);
+  var xa=timeToX(state.sel.a,rect.width), xb=timeToX(state.sel.b,rect.width);
+  var HIT=9;
+  if(Math.abs(x-xa)<=HIT) state.drag='a';
+  else if(Math.abs(x-xb)<=HIT) state.drag='b';
+  else if(x>xa && x<xb){ state.drag='sel-move'; state.dragOff=x-xa; }
+  else{ seekTo(xToTime(x,rect.width)); renderAll(); return; }
+  canvasRuler.setPointerCapture(e.pointerId);
+});
+canvasRuler.addEventListener('pointermove', function(e){
+  if(!state.drag || !state.tracks.length) return;
+  var rect=canvasRuler.getBoundingClientRect();
+  var x=clamp(e.clientX-rect.left,0,rect.width);
+  var t=xToTime(x,rect.width), dur=globalDurationSafe();
+  if(state.drag==='a'){ state.sel.a=clamp(t,0,state.sel.b-0.05); }
+  else if(state.drag==='b'){ state.sel.b=clamp(t,state.sel.a+0.05,dur); }
+  else if(state.drag==='sel-move'){
+    var newA=xToTime(x-state.dragOff,rect.width);
+    var len=state.sel.b-state.sel.a;
+    newA=clamp(newA,0,dur-len);
+    state.sel.a=newA; state.sel.b=newA+len;
+  }
+  renderAll();
+});
+function endDrag(){ state.drag=null; }
+canvasRuler.addEventListener('pointerup', endDrag);
+canvasRuler.addEventListener('pointercancel', endDrag);
+
+/* ================= 控件事件 ================= */
+addTrackBtn.addEventListener('click', function(){ fileInput.click(); });
+emptyState.addEventListener('click', function(){ if(!state.loading) fileInput.click(); });
+fileInput.addEventListener('change', function(){ loadFiles(fileInput.files); fileInput.value=''; });
+
+['dragover','dragenter'].forEach(function(ev){
+  window.addEventListener(ev,function(e){ e.preventDefault(); emptyState.classList.add('dragover'); });
+});
+['dragleave','drop'].forEach(function(ev){
+  window.addEventListener(ev,function(e){ e.preventDefault(); emptyState.classList.remove('dragover'); });
+});
+window.addEventListener('drop', function(e){
+  e.preventDefault();
+  var f=e.dataTransfer && e.dataTransfer.files;
+  if(f && f.length) loadFiles(f);
+});
+
+playBtn.addEventListener('click', function(){ state.playing?pause():play(false); });
+playSelBtn.addEventListener('click', function(){ play(true); });
+stopBtn.addEventListener('click', stop);
+undoBtn.addEventListener('click', undo);
+redoBtn.addEventListener('click', redo);
+splitBtn.addEventListener('click', function(){ splitAt(state.playhead); });
+delClipBtn.addEventListener('click', deleteSelectedClip);
+delSelBtn.addEventListener('click', subtractSelection);
+keepSelBtn.addEventListener('click', keepSelection);
+resetSelBtn.addEventListener('click', function(){
+  state.sel={a:0,b:globalDurationSafe()}; renderAll();
+});
+
+$('rateSel').addEventListener('change', function(e){
+  state.rate=parseFloat(e.target.value);
+  state.sources.forEach(function(s){ try{ s.playbackRate.value=state.rate; }catch(err){} });
+});
+$('fadeInInput').addEventListener('input', function(e){ state.fadeIn=parseFloat(e.target.value)||0; });
+$('fadeOutInput').addEventListener('input', function(e){ state.fadeOut=parseFloat(e.target.value)||0; });
+$('loopChk').addEventListener('change', function(e){ state.loop=e.target.checked; });
+
+document.addEventListener('keydown', function(e){
+  if(e.target.tagName==='INPUT' || e.target.tagName==='SELECT' || e.target.isContentEditable) return;
+  if(e.code==='Space'){ e.preventDefault(); state.playing?pause():play(false); }
+  else if(e.code==='KeyB' && !e.repeat){ e.preventDefault(); splitAt(state.playhead); }
+  else if(e.code==='Delete' || e.code==='Backspace'){ e.preventDefault(); deleteSelectedClip(); }
+  else if(e.code==='Home'){ e.preventDefault(); seekTo(0); }
+  else if(e.code==='End'){ e.preventDefault(); seekTo(globalDurationSafe()); }
+  else if(e.code==='ArrowLeft'){ e.preventDefault(); seekTo(state.playhead - (e.shiftKey?1:0.1)); }
+  else if(e.code==='ArrowRight'){ e.preventDefault(); seekTo(state.playhead + (e.shiftKey?1:0.1)); }
+});
+
+window.addEventListener('resize', function(){ if(state.tracks.length) renderAll(); });
+
+/* ================= 导出：多轨混合 WAV ================= */
+function trimTrailingSilence(buffer){
+  var ch=buffer.numberOfChannels, len=buffer.length, last=0;
+  for(var i=len-1;i>=0;i--){
+    var peak=0;
+    for(var c=0;c<ch;c++){ var v=Math.abs(buffer.getChannelData(c)[i]); if(v>peak)peak=v; }
+    if(peak>0.0005){ last=i+1; break; }
+  }
+  if(last<=0 || last>=len) return buffer;
+  var out=new AudioBuffer({numberOfChannels:ch, length:last, sampleRate:buffer.sampleRate});
+  for(var cc=0;cc<ch;cc++) out.copyToChannel(buffer.getChannelData(cc).subarray(0,last), cc);
+  return out;
+}
+
+function normalizeBuffer(buffer){
+  var ch=buffer.numberOfChannels, len=buffer.length, peak=0;
+  var chans=[];
+  for(var c=0;c<ch;c++){ var d=buffer.getChannelData(c); chans.push(d);
+    for(var i=0;i<len;i++){ var a=Math.abs(d[i]); if(a>peak) peak=a; } }
+  if(peak>0.98){
+    var k=0.98/peak;
+    for(var cc=0;cc<ch;cc++){ var d=chans[cc]; for(var i=0;i<len;i++) d[i]*=k; }
+  }
+  return buffer;
+}
+
+function encodeWav(audioBuffer){
+  var numCh=audioBuffer.numberOfChannels, sr=audioBuffer.sampleRate;
+  var len=audioBuffer.length, blockAlign=numCh*2, dataSize=len*blockAlign;
+  var buf=new ArrayBuffer(44+dataSize), view=new DataView(buf);
+  function ws(o,s){ for(var i=0;i<s.length;i++) view.setUint8(o+i,s.charCodeAt(i)); }
+  ws(0,'RIFF'); view.setUint32(4,36+dataSize,true); ws(8,'WAVE');
+  ws(12,'fmt '); view.setUint32(16,16,true); view.setUint16(20,1,true);
+  view.setUint16(22,numCh,true); view.setUint32(24,sr,true);
+  view.setUint32(28,sr*blockAlign,true); view.setUint16(32,blockAlign,true);
+  view.setUint16(34,16,true); ws(36,'data'); view.setUint32(40,dataSize,true);
+  var chans=[]; for(var c=0;c<numCh;c++) chans.push(audioBuffer.getChannelData(c));
+  var off=44;
+  for(var i=0;i<len;i++){
+    for(var cc=0;cc<numCh;cc++){
+      var v=clamp(chans[cc][i],-1,1);
+      view.setInt16(off, v<0?v*0x8000:v*0x7FFF, true); off+=2;
+    }
+  }
+  return new Blob([buf],{type:'audio/wav'});
+}
+
+exportBtn.addEventListener('click', async function(){
+  if(!state.tracks.length){ showToast('请先添加音轨'); return; }
+  var active=state.tracks.filter(function(t){ return t.clips.length; });
+  if(!active.length){ showToast('没有可导出的片段'); return; }
+  exportBtn.disabled=true;
+  var oldText=exportBtn.textContent;
+  exportBtn.textContent='渲染中…';
+  try{
+    var dur=0;
+    active.forEach(function(t){ t.clips.forEach(function(c){ dur=Math.max(dur,clipEnd(c)); }); });
+    var rate=state.rate;
+    var outDur=dur/rate;
+    var outSr=48000;
+    var off=new OfflineAudioContext(2, Math.max(1, Math.ceil(outSr*outDur)), outSr);
+    var master=off.createGain(); master.gain.value=1;
+    var comp=off.createDynamicsCompressor();
+    comp.threshold.value=-14; comp.knee.value=20; comp.ratio.value=5;
+    comp.attack.value=0.003; comp.release.value=0.25;
+    master.connect(comp); comp.connect(off.destination);
+
+    var fi=Math.min(state.fadeIn,dur/2), fo=Math.min(state.fadeOut,dur/2);
+    master.gain.setValueAtTime(0.0001,0);
+    if(fi>0) master.gain.linearRampToValueAtTime(1,fi/rate);
+    else master.gain.setValueAtTime(1,0);
+    if(fo>0){
+      master.gain.setValueAtTime(1,outDur-fo/rate);
+      master.gain.linearRampToValueAtTime(0.0001,outDur);
+    }
+
+    active.forEach(function(t){
+      var g=off.createGain(); g.gain.value=t.muted?0:t.volume;
+      g.connect(master);
+      t.clips.forEach(function(c){
+        var src=off.createBufferSource();
+        src.buffer=t.buffer; src.playbackRate.value=rate;
+        src.connect(g);
+        src.start(c.at/rate, c.srcStart, clipLen(c));
+      });
+    });
+
+    var rendered=await off.startRendering();
+    rendered=trimTrailingSilence(rendered);
+    normalizeBuffer(rendered);
+    var wav=encodeWav(rendered);
+    var url=URL.createObjectURL(wav);
+    var a=document.createElement('a');
+    a.href=url;
+    a.download='mix-'+fmtTime(dur).replace(/[:.]/g,'-')+'.wav';
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); },1500);
+    showToast('已导出混合 WAV');
+  }catch(err){
+    showToast('导出失败：'+(err.message||err));
+  }finally{
+    exportBtn.disabled=false;
+    exportBtn.textContent=oldText;
+  }
+});
+
+})();
+</script>
+</body>
+</html>

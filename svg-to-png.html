@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SVG 转 PNG · 高清导出</title>
+<style>
+  :root {
+    --bg: #f4f6f8;
+    --panel: #fff;
+    --line: #e2e7ec;
+    --text: #1f2933;
+    --muted: #6b7683;
+    --accent: #2563eb;
+    --accent-soft: #dbeafe;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+  }
+  header { padding: 20px 28px 10px; }
+  header h1 { font-size: 20px; font-weight: 700; }
+  header p { margin-top: 6px; font-size: 13px; color: var(--muted); line-height: 1.6; }
+
+  .wrap { display: flex; gap: 20px; padding: 12px 28px 28px; flex-wrap: wrap; align-items: flex-start; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px; box-shadow: 0 1px 3px rgba(16,24,40,.06);
+  }
+  .panel h2 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+  .src-panel { flex: 0 1 360px; min-width: 300px; }
+  .param-panel { flex: 0 1 320px; min-width: 280px; }
+  .out-panel { flex: 1 1 400px; min-width: 300px; }
+
+  .dropzone {
+    border: 2px dashed #b9c4cf; border-radius: 12px; min-height: 180px;
+    display: flex; align-items: center; justify-content: center; flex-direction: column;
+    gap: 10px; color: var(--muted); cursor: pointer; padding: 16px; text-align: center;
+    transition: border-color .15s, background .15s;
+  }
+  .dropzone.dragover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .dropzone .big { font-size: 15px; font-weight: 600; }
+  .dropzone .small { font-size: 12px; }
+
+  .preview-box {
+    border: 1px solid var(--line); border-radius: 12px; min-height: 180px;
+    background:
+      linear-gradient(45deg, #e9edf1 25%, transparent 25%),
+      linear-gradient(-45deg, #e9edf1 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #e9edf1 75%),
+      linear-gradient(-45deg, transparent 75%, #e9edf1 75%);
+    background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    display: flex; align-items: center; justify-content: center; padding: 12px;
+  }
+  .preview-box svg, .preview-box img { max-width: 100%; max-height: 240px; width: auto; height: auto; display: block; }
+  .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 20px; }
+
+  .paste-area { margin-top: 12px; }
+  .paste-area textarea {
+    width: 100%; min-height: 90px; resize: vertical; border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px; font-family: ui-monospace, Consolas, monospace;
+    font-size: 12px; color: var(--text);
+  }
+  .paste-area textarea:focus { outline: none; border-color: var(--accent); }
+
+  .param { margin-bottom: 16px; }
+  .param label { display: block; font-size: 13px; margin-bottom: 6px; }
+  .param select, .param input[type=number], .param input[type=color] {
+    font: inherit; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: #fff;
+  }
+  .param select { width: 100%; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row input[type=number] { width: 120px; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
+
+  .bg-options { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+  .bg-options label { display: inline-flex; align-items: center; gap: 8px; }
+  .bg-options input[type=radio] { accent-color: var(--accent); }
+  .bg-options input[type=color] { width: 42px; height: 28px; border: 1px solid var(--line); border-radius: 6px; padding: 2px; background: #fff; }
+
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  button {
+    font: inherit; border: 1px solid var(--line); background: #fff; color: var(--text);
+    border-radius: 9px; padding: 8px 14px; cursor: pointer; font-size: 13px;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { background: #f1f5f9; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: #1d4ed8; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+
+  .meta { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+  .status { font-size: 12px; color: var(--accent); margin-top: 8px; min-height: 16px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>SVG 转 PNG · 高清导出</h1>
+  <p>拖入 SVG 文件或粘贴源码，按原始矢量轮廓在高分辨率画布上重新栅格化，支持放大倍数、自定义宽度与背景色，导出无损 PNG。整个过程在浏览器本地完成。</p>
+</header>
+
+<div class="wrap">
+  <!-- 源 SVG -->
+  <section class="panel src-panel">
+    <h2>源 SVG</h2>
+    <div id="dropzone" class="dropzone">
+      <div class="big">点击选择 或 直接把 .svg 文件拖到这里</div>
+      <div class="small">也可以在下方粘贴 SVG 源码后点「载入源码」</div>
+    </div>
+    <div class="preview-box" id="srcPreview" style="margin-top:12px; display:none;">
+      <span id="srcEmpty" class="empty">SVG 预览</span>
+    </div>
+    <div class="paste-area">
+      <textarea id="pasteInput" placeholder="粘贴 &lt;svg ...&gt; ... &lt;/svg&gt; 源码"></textarea>
+      <div class="toolbar">
+        <button id="loadPasteBtn">载入源码</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 参数 -->
+  <section class="panel param-panel">
+    <h2>导出参数</h2>
+
+    <div class="param">
+      <label>放大倍数（按 SVG 原始尺寸）</label>
+      <select id="scale">
+        <option value="1">1×（原始尺寸）</option>
+        <option value="2" selected>2×（高清）</option>
+        <option value="3">3×（超高清）</option>
+        <option value="4">4×（极清）</option>
+        <option value="5">5×（超高分辨率）</option>
+      </select>
+      <div class="hint">矢量图放大不会失真；倍数越高 PNG 像素越大、文件越大。</div>
+    </div>
+
+    <div class="param">
+      <label>自定义导出宽度（像素，填写后覆盖倍数）</label>
+      <div class="row">
+        <input type="number" id="customWidth" min="1" step="1" placeholder="留空则用倍数">
+        <span class="hint">最大单边限制 8000px</span>
+      </div>
+    </div>
+
+    <div class="param">
+      <label>背景色</label>
+      <div class="bg-options">
+        <label><input type="radio" name="bg" value="transparent" checked> 透明背景（保留 Alpha 通道）</label>
+        <label><input type="radio" name="bg" value="white"> 白色背景</label>
+        <label><input type="radio" name="bg" value="custom"> 自定义颜色
+          <input type="color" id="customColor" value="#ffffff">
+        </label>
+      </div>
+    </div>
+
+    <div class="param">
+      <label>边缘平滑</label>
+      <div class="hint">已启用最高质量抗锯齿（imageSmoothingQuality: high），保证曲线与文字边缘平滑。</div>
+    </div>
+  </section>
+
+  <!-- 结果 -->
+  <section class="panel out-panel">
+    <h2>PNG 结果</h2>
+    <div class="preview-box">
+      <span id="resultEmpty" class="empty">等待加载 SVG…</span>
+      <img id="resultImg" alt="PNG 结果" style="display:none;">
+    </div>
+    <div class="meta" id="meta"></div>
+    <div class="status" id="status"></div>
+    <div class="toolbar">
+      <button id="convertBtn" class="primary" disabled>转成高清 PNG</button>
+      <button id="downloadBtn" disabled>下载 PNG</button>
+    </div>
+  </section>
+</div>
+
+<input type="file" id="fileInput" accept=".svg,image/svg+xml" hidden>
+
+<script>
+(function () {
+  'use strict';
+
+  var MAX_SIDE = 8000;
+
+  var dropzone    = document.getElementById('dropzone');
+  var fileInput   = document.getElementById('fileInput');
+  var srcPreview  = document.getElementById('srcPreview');
+  var srcEmpty    = document.getElementById('srcEmpty');
+  var pasteInput  = document.getElementById('pasteInput');
+  var loadPasteBtn= document.getElementById('loadPasteBtn');
+  var convertBtn  = document.getElementById('convertBtn');
+  var downloadBtn = document.getElementById('downloadBtn');
+  var resultImg   = document.getElementById('resultImg');
+  var resultEmpty = document.getElementById('resultEmpty');
+  var meta        = document.getElementById('meta');
+  var statusEl    = document.getElementById('status');
+  var scaleSel    = document.getElementById('scale');
+  var customWidth = document.getElementById('customWidth');
+  var customColor = document.getElementById('customColor');
+
+  var state = {
+    svgText: '',
+    intrinsicW: 0,
+    intrinsicH: 0,
+    pngBlob: null,
+    pngUrl: null
+  };
+
+  /* ---------- 尺寸解析 ---------- */
+
+  function parseFloatAttr(el, name) {
+    var v = el.getAttribute(name);
+    if (!v) return null;
+    var n = parseFloat(v);
+    return isFinite(n) ? n : null;
+  }
+
+  function parseSvg(text) {
+    var doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+    var svg = doc.querySelector('svg');
+    if (!svg) throw new Error('未找到 &lt;svg&gt; 根节点，源码可能不完整');
+
+    var w = parseFloatAttr(svg, 'width');
+    var h = parseFloatAttr(svg, 'height');
+    var vb = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+    var vw = vb[2], vh = vb[3];
+
+    // 宽高缺失或为百分比时，退回 viewBox；再不行用默认尺寸
+    if (!w || !h) {
+      if (vw && vh) { if (!w) w = vw; if (!h) h = vh; }
+      else { w = w || 300; h = h || 150; }
+    }
+    return { svg: svg, w: w, h: h };
+  }
+
+  function loadSvgText(text) {
+    text = (text || '').trim();
+    if (!text) { statusEl.textContent = '内容为空，请先提供 SVG 源码或文件。'; return; }
+    try {
+      var parsed = parseSvg(text);
+      state.svgText = text;
+      state.intrinsicW = parsed.w;
+      state.intrinsicH = parsed.h;
+
+      // 源预览：补宽高属性避免内联 SVG 被压成 0×0
+      srcPreview.innerHTML = text;
+      var svgEl = srcPreview.querySelector('svg');
+      svgEl.setAttribute('width', parsed.w);
+      svgEl.setAttribute('height', parsed.h);
+      srcPreview.style.display = 'flex';
+      srcEmpty.style.display = 'none';
+
+      convertBtn.disabled = false;
+      statusEl.textContent = '已载入 SVG（' + Math.round(parsed.w) + ' × ' + Math.round(parsed.h) + '），可设置参数后转换。';
+      meta.textContent = '';
+    } catch (err) {
+      statusEl.textContent = '解析失败：' + (err && err.message ? err.message : err);
+    }
+  }
+
+  /* ---------- 文件读取 ---------- */
+
+  function loadFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function (e) { loadSvgText(e.target.result); };
+    reader.onerror = function () { statusEl.textContent = '文件读取失败，请重试。'; };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  dropzone.addEventListener('click', function () { fileInput.click(); });
+  fileInput.addEventListener('change', function () {
+    loadFile(fileInput.files[0]);
+    fileInput.value = '';
+  });
+  loadPasteBtn.addEventListener('click', function () { loadSvgText(pasteInput.value); });
+
+  ['dragover', 'dragenter'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) {
+      e.preventDefault(); e.stopPropagation();
+      dropzone.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) {
+      e.preventDefault(); e.stopPropagation();
+      dropzone.classList.remove('dragover');
+    });
+  });
+  dropzone.addEventListener('drop', function (e) {
+    loadFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
+  });
+  ['dragover', 'drop'].forEach(function (ev) {
+    window.addEventListener(ev, function (e) { e.preventDefault(); });
+  });
+
+  /* ---------- 参数读取 ---------- */
+
+  function readTargetSize() {
+    var cw = parseInt(customWidth.value, 10);
+    var w, h;
+    if (isFinite(cw) && cw > 0) {
+      w = cw;
+      h = Math.round(cw * state.intrinsicH / state.intrinsicW);
+    } else {
+      var s = parseFloat(scaleSel.value);
+      w = Math.round(state.intrinsicW * s);
+      h = Math.round(state.intrinsicH * s);
+    }
+    // 超限等比缩小
+    var over = Math.max(w / MAX_SIDE, h / MAX_SIDE);
+    if (over > 1) { w = Math.round(w / over); h = Math.round(h / over); }
+    return { w: w, h: h };
+  }
+
+  function readBackground() {
+    var val = document.querySelector('input[name=bg]:checked').value;
+    if (val === 'white') return '#ffffff';
+    if (val === 'custom') return customColor.value;
+    return null; // 透明
+  }
+
+  /* ---------- 转换 ---------- */
+
+  function convert() {
+    if (!state.svgText) return;
+    convertBtn.disabled = true;
+    downloadBtn.disabled = true;
+    statusEl.textContent = '正在高清渲染…';
+
+    var size = readTargetSize();
+    var bg = readBackground();
+
+    var blob = new Blob([state.svgText], { type: 'image/svg+xml;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var img = new Image();
+
+    img.onload = function () {
+      try {
+        var canvas = document.createElement('canvas');
+        canvas.width = size.w;
+        canvas.height = size.h;
+        var ctx = canvas.getContext('2d');
+
+        // 背景
+        if (bg) {
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, size.w, size.h);
+        }
+
+        // 最高质量平滑，保证曲线/文字边缘细腻
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, size.w, size.h);
+
+        canvas.toBlob(function (pngBlob) {
+          URL.revokeObjectURL(url);
+          if (!pngBlob) {
+            statusEl.textContent = '导出失败：画布可能被外部图片跨域污染，请移除 SVG 中的外链图片后重试。';
+            convertBtn.disabled = false;
+            return;
+          }
+          if (state.pngUrl) URL.revokeObjectURL(state.pngUrl);
+          state.pngBlob = pngBlob;
+          state.pngUrl = URL.createObjectURL(pngBlob);
+
+          resultImg.src = state.pngUrl;
+          resultImg.style.display = 'block';
+          resultEmpty.style.display = 'none';
+
+          var kb = (pngBlob.size / 1024).toFixed(1);
+          meta.innerHTML = '导出尺寸：' + size.w + ' × ' + size.h + ' px ｜ 文件大小：' + kb + ' KB' +
+            ' ｜ 背景：' + (bg || '透明');
+          statusEl.textContent = '转换完成，可下载 PNG；调整参数后可重新转换。';
+          downloadBtn.disabled = false;
+          convertBtn.disabled = false;
+        }, 'image/png');
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        statusEl.textContent = '渲染失败：' + (err && err.message ? err.message : err);
+        convertBtn.disabled = false;
+      }
+    };
+
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      statusEl.textContent = 'SVG 加载失败：源码可能包含浏览器无法解析的内容或外部依赖。';
+      convertBtn.disabled = false;
+    };
+
+    img.src = url;
+  }
+
+  convertBtn.addEventListener('click', convert);
+
+  downloadBtn.addEventListener('click', function () {
+    if (!state.pngBlob) return;
+    var a = document.createElement('a');
+    a.href = state.pngUrl;
+    a.download = 'vector-' + state.pngBlob.size + '.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  });
+})();
+</script>
+</body>
+</html>
