@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>序列图播放器 · 雪碧图分帧预览</title>
+<style>
+  :root {
+    --bg: #f4f6f8;
+    --panel: #ffffff;
+    --line: #e2e7ec;
+    --text: #1f2933;
+    --muted: #6b7683;
+    --accent: #2563eb;
+    --accent-soft: #dbeafe;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header { padding: 20px 28px 12px; }
+  header h1 { font-size: 20px; font-weight: 700; }
+  header p { margin-top: 6px; font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .wrap {
+    display: flex;
+    gap: 20px;
+    padding: 12px 28px 28px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: 0 1px 3px rgba(16, 24, 40, .06);
+  }
+  .panel h2 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+  .control-panel { flex: 1 1 380px; min-width: 300px; }
+  .stage-panel { flex: 1 1 460px; min-width: 320px; }
+
+  /* 拖放区 */
+  .dropzone {
+    border: 2px dashed #b9c4cf;
+    border-radius: 12px;
+    min-height: 180px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    color: var(--muted);
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    padding: 16px;
+    text-align: center;
+  }
+  .dropzone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .dropzone .big { font-size: 15px; font-weight: 600; }
+  .dropzone .small { font-size: 12px; }
+
+  /* 表单 */
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 16px;
+    margin-top: 14px;
+  }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field.wide { grid-column: 1 / -1; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .field input[type="number"],
+  .field select {
+    font: inherit;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 8px 10px;
+    background: #fff;
+    color: var(--text);
+    outline: none;
+  }
+  .field input:focus, .field select:focus { border-color: var(--accent); }
+  .range-row { display: flex; align-items: center; gap: 10px; }
+  .range-row input[type="range"] { flex: 1; }
+  .range-row .val { font-size: 12px; color: var(--muted); min-width: 42px; text-align: right; }
+  .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .check-row input { width: 15px; height: 15px; }
+
+  /* 按钮 */
+  .toolbar { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  button {
+    font: inherit;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--text);
+    border-radius: 9px;
+    padding: 8px 14px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { background: #f1f5f9; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: #1d4ed8; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+
+  /* 舞台 */
+  .stage {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background:
+      linear-gradient(45deg, #e9edf1 25%, transparent 25%),
+      linear-gradient(-45deg, #e9edf1 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #e9edf1 75%),
+      linear-gradient(-45deg, transparent 75%, #e9edf1 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 260px;
+    padding: 16px;
+  }
+  canvas#stage { display: none; max-width: 100%; max-height: 320px; border-radius: 6px; image-rendering: pixelated; }
+  .stage-empty { color: var(--muted); font-size: 13px; }
+
+  .meta { margin-top: 12px; font-size: 12px; color: var(--muted); line-height: 1.8; }
+  .meta b { color: var(--text); }
+
+  .progress-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+  .progress-row input[type="range"] { flex: 1; }
+  .progress-row .frame-label { font-size: 13px; font-variant-numeric: tabular-nums; min-width: 86px; text-align: right; }
+
+  /* 网格预览 */
+  .grid-wrap {
+    margin-top: 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    justify-content: center;
+    background: #fafbfc;
+  }
+  canvas#grid { display: none; max-width: 100%; border-radius: 6px; }
+  .grid-empty { color: var(--muted); font-size: 12px; padding: 24px 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>序列图播放器</h1>
+  <p>拖入一张雪碧图（精灵序列帧大图），设置行列数后按帧循环播放；支持调速、正反放、单步跳转、进度拖拽、网格编号核对与导出当前帧。所有处理均在本地浏览器完成，图片不上传。</p>
+</header>
+
+<div class="wrap">
+  <!-- 左侧：控制区 -->
+  <section class="panel control-panel">
+    <h2>图片与参数</h2>
+    <div id="dropzone" class="dropzone">
+      <div class="big">点击选择 或 直接把图片拖到这里</div>
+      <div class="small">支持 PNG / JPG / WebP / GIF，帧按从左到右、从上到下排列</div>
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="cols">列数（每行帧数）</label>
+        <input type="number" id="cols" min="1" max="64" value="4">
+      </div>
+      <div class="field">
+        <label for="rows">行数（共几行）</label>
+        <input type="number" id="rows" min="1" max="64" value="1">
+      </div>
+      <div class="field wide">
+        <label for="fps">播放速度：<span id="fpsVal">12</span> FPS</label>
+        <div class="range-row">
+          <input type="range" id="fps" min="1" max="60" value="12">
+          <span class="val">帧/秒</span>
+        </div>
+      </div>
+      <div class="field">
+        <label for="direction">播放方向</label>
+        <select id="direction">
+          <option value="forward">正向（从左到右）</option>
+          <option value="reverse">反向（从右到左）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="check-row" style="margin-top:22px;">
+          <input type="checkbox" id="loop" checked> 循环播放
+        </label>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <button id="playBtn" class="primary" disabled>播放</button>
+      <button id="prevBtn" disabled>上一帧</button>
+      <button id="nextBtn" disabled>下一帧</button>
+      <button id="firstBtn" disabled>回到首帧</button>
+      <button id="reloadBtn" disabled>更换图片</button>
+      <button id="exportBtn" disabled>导出当前帧 PNG</button>
+    </div>
+  </section>
+
+  <!-- 右侧：舞台与网格预览 -->
+  <section class="panel stage-panel">
+    <h2>播放预览</h2>
+    <div class="stage">
+      <span id="stageEmpty" class="stage-empty">等待加载图片…</span>
+      <canvas id="stage"></canvas>
+    </div>
+
+    <div class="progress-row">
+      <input type="range" id="progress" min="0" max="0" value="0" disabled>
+      <span class="frame-label" id="frameLabel">第 0 / 0 帧</span>
+    </div>
+
+    <div class="meta" id="meta"></div>
+
+    <h2 style="margin-top:18px;">原图分帧网格（核对行列）</h2>
+    <div class="grid-wrap">
+      <span id="gridEmpty" class="grid-empty">加载图片后在此显示带编号的分割网格</span>
+      <canvas id="grid"></canvas>
+    </div>
+  </section>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" hidden>
+
+<script>
+(function () {
+  'use strict';
+
+  var state = {
+    img: null,
+    cols: 4,
+    rows: 1,
+    fps: 12,
+    playing: false,
+    looping: true,
+    reversed: false,
+    frame: 0,
+    acc: 0,
+    lastTime: 0,
+    raf: 0
+  };
+
+  var dropzone    = document.getElementById('dropzone');
+  var fileInput   = document.getElementById('fileInput');
+  var stage       = document.getElementById('stage');
+  var ctx         = stage.getContext('2d');
+  var stageEmpty  = document.getElementById('stageEmpty');
+  var grid        = document.getElementById('grid');
+  var gCtx        = grid.getContext('2d');
+  var gridEmpty   = document.getElementById('gridEmpty');
+  var colsInput   = document.getElementById('cols');
+  var rowsInput   = document.getElementById('rows');
+  var fpsInput    = document.getElementById('fps');
+  var fpsVal      = document.getElementById('fpsVal');
+  var directionSel= document.getElementById('direction');
+  var loopCheck   = document.getElementById('loop');
+  var playBtn     = document.getElementById('playBtn');
+  var prevBtn     = document.getElementById('prevBtn');
+  var nextBtn     = document.getElementById('nextBtn');
+  var firstBtn    = document.getElementById('firstBtn');
+  var reloadBtn   = document.getElementById('reloadBtn');
+  var exportBtn   = document.getElementById('exportBtn');
+  var progress    = document.getElementById('progress');
+  var frameLabel  = document.getElementById('frameLabel');
+  var meta        = document.getElementById('meta');
+
+  /* ---------- 工具 ---------- */
+
+  function totalFrames() { return state.cols * state.rows; }
+
+  function frameSize() {
+    return {
+      fw: state.img.naturalWidth / state.cols,
+      fh: state.img.naturalHeight / state.rows
+    };
+  }
+
+  function clampFrame() {
+    var n = totalFrames();
+    if (state.frame < 0) state.frame = 0;
+    if (state.frame > n - 1) state.frame = n - 1;
+  }
+
+  /* ---------- 图片加载 ---------- */
+
+  function loadImageFile(file) {
+    if (!file || !file.type || !file.type.startsWith('image/')) return;
+    var reader = new FileReader();
+    reader.onload = function (e) {
+      var img = new Image();
+      img.onload = function () {
+        state.img = img;
+        state.frame = 0;
+        state.acc = 0;
+        dropzone.style.display = 'none';
+        stage.style.display = 'block';
+        grid.style.display = 'block';
+        gridEmpty.style.display = 'none';
+        [prevBtn, nextBtn, firstBtn, reloadBtn, exportBtn, playBtn, progress]
+          .forEach(function (el) { el.disabled = false; });
+        syncInputs();
+        draw();
+        drawGrid();
+        updateInfo();
+        play();
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  dropzone.addEventListener('click', function () { fileInput.click(); });
+  fileInput.addEventListener('change', function () {
+    loadImageFile(fileInput.files[0]);
+    fileInput.value = '';
+  });
+
+  ['dragover', 'dragenter'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.remove('dragover');
+    });
+  });
+  dropzone.addEventListener('drop', function (e) {
+    var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    loadImageFile(file);
+  });
+  // 整个页面拖入也阻止浏览器默认打开图片
+  ['dragover', 'drop'].forEach(function (ev) {
+    window.addEventListener(ev, function (e) { e.preventDefault(); });
+  });
+
+  /* ---------- 播放控制 ---------- */
+
+  function step(dir) {
+    var n = totalFrames();
+    state.frame += dir;
+    if (state.frame < 0) {
+      if (state.looping) state.frame = n - 1;
+      else { state.frame = 0; pause(); }
+    } else if (state.frame >= n) {
+      if (state.looping) state.frame = 0;
+      else { state.frame = n - 1; pause(); }
+    }
+  }
+
+  function tick(now) {
+    if (!state.playing) return;
+    var delta = now - state.lastTime;
+    state.lastTime = now;
+    state.acc += delta;
+    var interval = 1000 / state.fps;
+    var guard = 0;
+    while (state.acc >= interval && guard < totalFrames()) {
+      state.acc -= interval;
+      step(state.reversed ? -1 : 1);
+      guard++;
+    }
+    draw();
+    updateInfo();
+    state.raf = requestAnimationFrame(tick);
+  }
+
+  function play() {
+    if (!state.img) return;
+    state.playing = true;
+    state.lastTime = performance.now();
+    state.acc = 0;
+    playBtn.textContent = '暂停';
+    state.raf = requestAnimationFrame(tick);
+  }
+
+  function pause() {
+    state.playing = false;
+    cancelAnimationFrame(state.raf);
+    playBtn.textContent = '播放';
+  }
+
+  playBtn.addEventListener('click', function () {
+    if (state.playing) pause(); else play();
+  });
+  prevBtn.addEventListener('click', function () { pause(); step(-1); draw(); updateInfo(); });
+  nextBtn.addEventListener('click', function () { pause(); step(1); draw(); updateInfo(); });
+  firstBtn.addEventListener('click', function () { pause(); state.frame = 0; draw(); updateInfo(); });
+  reloadBtn.addEventListener('click', function () { fileInput.click(); });
+
+  /* ---------- 绘制 ---------- */
+
+  function draw() {
+    if (!state.img) return;
+    var size = frameSize();
+    var r = Math.floor(state.frame / state.cols);
+    var c = state.frame % state.cols;
+    var sx = c * size.fw, sy = r * size.fh;
+
+    stage.width = Math.round(size.fw);
+    stage.height = Math.round(size.fh);
+    ctx.clearRect(0, 0, stage.width, stage.height);
+    ctx.drawImage(state.img, sx, sy, size.fw, size.fh, 0, 0, size.fw, size.fh);
+  }
+
+  function drawGrid() {
+    if (!state.img) return;
+    var img = state.img;
+    var maxW = 360, maxH = 280;
+    var k = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 1);
+    var gw = Math.round(img.naturalWidth * k);
+    var gh = Math.round(img.naturalHeight * k);
+    grid.width = gw;
+    grid.height = gh;
+    gCtx.clearRect(0, 0, gw, gh);
+    gCtx.drawImage(img, 0, 0, gw, gh);
+
+    var cw = gw / state.cols, ch = gh / state.rows;
+
+    // 分割线
+    gCtx.strokeStyle = 'rgba(37, 99, 235, .85)';
+    gCtx.lineWidth = 1;
+    for (var c = 1; c < state.cols; c++) {
+      gCtx.beginPath();
+      gCtx.moveTo(c * cw, 0); gCtx.lineTo(c * cw, gh);
+      gCtx.stroke();
+    }
+    for (var r = 1; r < state.rows; r++) {
+      gCtx.beginPath();
+      gCtx.moveTo(0, r * ch); gCtx.lineTo(gw, r * ch);
+      gCtx.stroke();
+    }
+
+    // 帧编号
+    gCtx.font = '10px -apple-system, "Segoe UI", sans-serif';
+    gCtx.textBaseline = 'top';
+    for (var i = 0; i < totalFrames(); i++) {
+      var rr = Math.floor(i / state.cols), cc = i % state.cols;
+      var x = cc * cw, y = rr * ch;
+      gCtx.fillStyle = 'rgba(255,255,255,.85)';
+      var label = String(i);
+      gCtx.fillRect(x + 2, y + 2, gCtx.measureText(label).width + 6, 14);
+      gCtx.fillStyle = '#1f2933';
+      gCtx.fillText(label, x + 5, y + 3);
+    }
+  }
+
+  function updateInfo() {
+    if (!state.img) return;
+    var size = frameSize();
+    var n = totalFrames();
+    frameLabel.textContent = '第 ' + (state.frame + 1) + ' / ' + n + ' 帧';
+    progress.max = n - 1;
+    progress.value = state.frame;
+    meta.innerHTML =
+      '原图尺寸：<b>' + state.img.naturalWidth + ' × ' + state.img.naturalHeight + '</b><br>' +
+      '单帧尺寸：<b>' + Math.round(size.fw) + ' × ' + Math.round(size.fh) + '</b>　·　' +
+      '网格：<b>' + state.cols + ' 列 × ' + state.rows + ' 行</b>　·　共 <b>' + n + '</b> 帧';
+  }
+
+  /* ---------- 参数变更 ---------- */
+
+  function readInt(input, fallback) {
+    var v = parseInt(input.value, 10);
+    if (isNaN(v) || v < 1) v = fallback;
+    if (v > 64) v = 64;
+    return v;
+  }
+
+  function syncInputs() {
+    colsInput.value = state.cols;
+    rowsInput.value = state.rows;
+    fpsInput.value = state.fps;
+    fpsVal.textContent = state.fps;
+    directionSel.value = state.reversed ? 'reverse' : 'forward';
+    loopCheck.checked = state.looping;
+  }
+
+  colsInput.addEventListener('input', function () {
+    state.cols = readInt(colsInput, 1);
+    clampFrame();
+    draw(); drawGrid(); updateInfo();
+  });
+  rowsInput.addEventListener('input', function () {
+    state.rows = readInt(rowsInput, 1);
+    clampFrame();
+    draw(); drawGrid(); updateInfo();
+  });
+  fpsInput.addEventListener('input', function () {
+    state.fps = parseInt(fpsInput.value, 10) || 1;
+    fpsVal.textContent = state.fps;
+  });
+  directionSel.addEventListener('change', function () {
+    state.reversed = directionSel.value === 'reverse';
+  });
+  loopCheck.addEventListener('change', function () {
+    state.looping = loopCheck.checked;
+  });
+
+  progress.addEventListener('input', function () {
+    if (!state.img) return;
+    state.frame = parseInt(progress.value, 10) || 0;
+    draw(); updateInfo();
+  });
+
+  /* ---------- 导出当前帧 ---------- */
+
+  exportBtn.addEventListener('click', function () {
+    if (!state.img) return;
+    var size = frameSize();
+    var out = document.createElement('canvas');
+    out.width = Math.round(size.fw);
+    out.height = Math.round(size.fh);
+    var o = out.getContext('2d');
+    var r = Math.floor(state.frame / state.cols);
+    var c = state.frame % state.cols;
+    o.drawImage(state.img, c * size.fw, r * size.fh, size.fw, size.fh, 0, 0, out.width, out.height);
+    out.toBlob(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'sprite-frame-' + (state.frame + 1) + '.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }, 'image/png');
+  });
+
+  window.addEventListener('resize', function () { if (state.img) drawGrid(); });
+})();
+</script>
+</body>
+</html>

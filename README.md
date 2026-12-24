@@ -21,6 +21,7 @@
 | `mind-map.html` | 思维导图编辑器 | 节点的子节点 / 同级添加、折叠、编辑、删除；支持导入 / 导出 JSON、导出 / 复制 Markdown、导出 PNG，可新建空白或清空内容。 |
 | `password-generator.html` | 密码生成器 | 按字符集与长度生成密码，可自定义排除字符（如易混淆的 `0 o O`），批量生成并保留本次生成记录。 |
 | `slice.html` | 图片四角拼接 · 裁角合并 | 上传图片后调整切割线，将四角 / 分块靠拢合并，预览拼接结果并下载合并后的 PNG。 |
+| `sprite-player.html` | 序列图播放器 · 雪碧图分帧预览 | 拖入一张雪碧图，设置行列数后按帧循环播放；支持帧率调节、正反放、单步跳转、进度拖拽、带编号的分帧网格核对，可导出当前帧 PNG。 |
 | `svg-to-png.html` | SVG 转 PNG · 高清导出 | 粘贴 SVG 源码，可选 1×–5× 倍率或自定义尺寸（留空则按倍数），渲染为高清 PNG 并下载。 |
 
 ## 使用方式
@@ -52,6 +53,7 @@ Tool/
 ├── mind-map.html         # 思维导图编辑器
 ├── password-generator.html # 密码生成器
 ├── slice.html            # 图片四角拼接 / 裁角合并
+├── sprite-player.html    # 雪碧图序列帧播放器
 ├── svg-to-png.html       # SVG 转 PNG 高清导出
 └── README.md             # 项目说明
 ```
